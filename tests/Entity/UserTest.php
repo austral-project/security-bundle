@@ -33,6 +33,18 @@ final class UserTest extends TestCase
     self::assertSame($user->getId(), $user->getUserIdentifier(), 'Without username the id identifies the user.');
   }
 
+  public function testTheInitialsOfTheUser(): void
+  {
+    $user = new User();
+    self::assertSame('', $user->getInitial(), 'No firstname nor lastname.');
+
+    $user->setFirstname('élodie');
+    self::assertSame('É', $user->getInitial(), 'A multibyte letter, in uppercase.');
+
+    $user->setLastname(' martin');
+    self::assertSame('ÉM', $user->getInitial());
+  }
+
   public function testTheRoleOfTheTypeOfUser(): void
   {
     $user = new User();

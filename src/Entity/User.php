@@ -74,50 +74,95 @@ abstract class User extends Entity implements UserInterface, CropperInterface
   #[ORM\InverseJoinColumn(name: 'group_id', referencedColumnName: 'id', onDelete: 'CASCADE')]
   protected Collection $groups;
 
+  /**
+   * @var string
+   */
   #[ORM\Column(name: 'username', type: Types::STRING, length: 255, unique: true)]
   protected string $username = '';
 
+  /**
+   * @var string
+   */
   #[ORM\Column(name: 'email', type: Types::STRING, length: 255, unique: true)]
   protected string $email = '';
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'firstname', type: Types::STRING, length: 255, nullable: true)]
   protected ?string $firstname = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'lastname', type: Types::STRING, length: 255, nullable: true)]
   protected ?string $lastname = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'avatar', type: Types::STRING, length: 255, nullable: true)]
   #[AustralFile\UploadParameters(configName: 'avatar')]
   #[AustralFile\ImageSize]
   #[AustralFile\Croppers(croppers: [new AustralFile\Cropper(name: 'avatar')])]
   protected ?string $avatar = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'avatar_color', type: Types::STRING, length: 34, nullable: true)]
   protected ?string $avatarColor = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'language', type: Types::STRING, length: 4, nullable: true)]
   protected ?string $language = null;
 
+  /**
+   * @var string
+   */
   #[ORM\Column(name: 'password', type: Types::STRING, length: 255)]
   protected string $password = '';
 
+  /**
+   * @var string|null
+   */
   protected ?string $plainPassword = null;
 
+  /**
+   * @var bool
+   */
   #[ORM\Column(name: 'is_active', type: Types::BOOLEAN)]
   protected bool $isActive = false;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'type_user', type: Types::STRING, length: 255, nullable: true)]
   protected ?string $typeUser = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'interface_theme', type: Types::STRING, length: 255, nullable: true)]
   protected ?string $interfaceTheme = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'password_reset_selector', type: Types::STRING, length: 32, unique: true, nullable: true)]
   protected ?string $passwordResetSelector = null;
 
+  /**
+   * @var string|null
+   */
   #[ORM\Column(name: 'password_reset_hash', type: Types::STRING, length: 128, nullable: true)]
   protected ?string $passwordResetHash = null;
 
+  /**
+   * @var \DateTimeImmutable|null
+   */
   #[ORM\Column(name: 'password_reset_expires_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
   protected ?\DateTimeImmutable $passwordResetExpiresAt = null;
 
@@ -143,6 +188,27 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     $name = trim("{$this->lastname} {$this->firstname}");
 
     return '' !== $name ? $name : $this->email;
+  }
+
+  /**
+   * Initials of the user (avatar without image): the first letter of the firstname and of the lastname, in
+   * uppercase, accents kept ("Élodie Martin" gives "ÉM").
+   *
+   * @return string
+   */
+  public function getInitial(): string
+  {
+    $initials = '';
+    foreach ([$this->firstname, $this->lastname] as $name)
+    {
+      $name = trim((string) $name);
+      if ('' !== $name)
+      {
+        $initials .= mb_strtoupper(mb_substr($name, 0, 1));
+      }
+    }
+
+    return $initials;
   }
 
   /**

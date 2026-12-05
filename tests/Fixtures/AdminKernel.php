@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Tests\Fixtures;
 
 use Austral\AdminBundle\AustralAdminBundle;
+use Austral\DesignBundle\AustralDesignBundle;
 use Austral\EntityBundle\AustralEntityBundle;
 use Austral\EntityFileBundle\AustralEntityFileBundle;
 use Austral\FilterBundle\AustralFilterBundle;
 use Austral\FormBundle\AustralFormBundle;
+use Austral\HttpBundle\AustralHttpBundle;
 use Austral\ListBundle\AustralListBundle;
 use Austral\SecurityBundle\AustralSecurityBundle;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
@@ -29,7 +31,7 @@ use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\ToolsBundle\AustralToolsBundle;
 use Composer\InstalledVersions;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
-use Psr\Log\NullLogger;
+use Psr\Log\LogLevel;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -37,7 +39,9 @@ use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Kernel;
+use Symfony\Component\HttpKernel\Log\Logger;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+use Symfony\UX\TwigComponent\TwigComponentBundle;
 
 /**
  * Application of the functional tests of the bridge with admin-bundle: the admin on SQLite, with the modules of
@@ -60,14 +64,18 @@ final class AdminKernel extends Kernel
     yield new FrameworkBundle();
     yield new SecurityBundle();
     yield new TwigBundle();
+    yield new TwigComponentBundle();
     yield new DoctrineBundle();
     yield new AustralToolsBundle();
     yield new AustralEntityBundle();
+    // The admin needs the http bundle (its pages go through http-bundle) and the design system (its templates)
+    yield new AustralHttpBundle();
     yield new AustralEntityFileBundle();
     yield new AustralFormBundle();
     yield new AustralListBundle();
     yield new AustralFilterBundle();
     yield new AustralSecurityBundle();
+    yield new AustralDesignBundle();
     yield new AustralAdminBundle();
   }
 
@@ -110,6 +118,8 @@ final class AdminKernel extends Kernel
         'router' => ['utf8' => true],
       ]);
       $container->loadFromExtension('twig', ['strict_variables' => true]);
+      $container->loadFromExtension('twig_component', ['anonymous_template_directory' => 'components/']);
+      $container->loadFromExtension('austral_http', []);
       $container->loadFromExtension('doctrine', [
         'dbal' => ['driver' => 'pdo_sqlite', 'path' => $this->getDatabasePath()],
         'orm' => self::nativeLazyObjects() + [
@@ -144,9 +154,12 @@ final class AdminKernel extends Kernel
           ['path' => '^%austral_admin.path%', 'roles' => 'ROLE_ADMIN_ACCESS'],
         ],
       ]);
-      $container->loadFromExtension('austral_admin', $this->adminConfig);
+      // The build of the admin (austral_admin_styles(), austral_admin_scripts()): an entrypoints.json of test
+      $container->loadFromExtension('austral_admin', ['build' => __DIR__.'/build/entrypoints.json'] + $this->adminConfig);
 
-      $container->register('logger', NullLogger::class);
+      // The critical errors only (a 500, not the expected 403 / 404) on the output of the tests: the exception
+      // behind a 500 is shown with the failure
+      $container->register('logger', Logger::class)->setArguments([LogLevel::CRITICAL, 'php://stderr']);
     });
   }
 

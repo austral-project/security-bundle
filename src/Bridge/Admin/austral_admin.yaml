@@ -13,7 +13,7 @@ austral_admin:
   modules:
     security:
       name:                       Security
-      picto:                      austral-picto-lock
+      picto:                      austral-picto/lock
       route:                      security
       translate:                  female_c
       navigation:
@@ -21,7 +21,7 @@ austral_admin:
       children:
         admin-user:
           name:                   Users - Admin
-          picto:                  austral-picto-user
+          picto:                  austral-picto/user
           pictoTile:              user
           route:                  admin-users
           class:                  Austral\SecurityBundle\Bridge\Admin\AdminUserAdmin
@@ -31,7 +31,7 @@ austral_admin:
           disabledActions:        [ duplicate ]
         user:
           name:                   Users
-          picto:                  austral-picto-user
+          picto:                  austral-picto/user
           pictoTile:              user
           route:                  users
           class:                  Austral\SecurityBundle\Bridge\Admin\UserAdmin
@@ -41,7 +41,7 @@ austral_admin:
           disabledActions:        [ duplicate ]
         group:
           name:                   Groups
-          picto:                  austral-picto-user
+          picto:                  austral-picto/users
           pictoTile:              lock
           route:                  groups
           class:                  Austral\SecurityBundle\Bridge\Admin\GroupAdmin
@@ -49,7 +49,7 @@ austral_admin:
           translate:              male_c
         role:
           name:                   Roles
-          picto:                  austral-picto-user
+          picto:                  austral-picto/shield
           pictoTile:              lock
           route:                  roles
           class:                  Austral\SecurityBundle\Bridge\Admin\RoleAdmin
