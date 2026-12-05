@@ -116,6 +116,8 @@ final class AdminKernel extends Kernel
         'default_locale' => 'en',
         'property_access' => true,
         'router' => ['utf8' => true],
+        // asset() of the layout of the admin: symfony/asset comes with admin-bundle, not enabled by itself here
+        'assets' => true,
       ]);
       $container->loadFromExtension('twig', ['strict_variables' => true]);
       $container->loadFromExtension('twig_component', ['anonymous_template_directory' => 'components/']);
