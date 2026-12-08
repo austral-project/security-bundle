@@ -47,7 +47,7 @@ final class SecurityModulesTest extends AdminWebTestCase
     $crawler = $this->client->request('GET', '/austral-admin/security');
 
     self::assertResponseIsSuccessful();
-    $tiles = $crawler->filter('.austral-admin-tiles a')->each(static fn ($link): string => (string) $link->attr('href'));
+    $tiles = $crawler->filter('.tiles-area a.tile-link')->each(static fn ($link): string => (string) $link->attr('href'));
     self::assertSame(['/austral-admin/security/admin-users', '/austral-admin/security/users', '/austral-admin/security/groups', '/austral-admin/security/roles'], $tiles);
     foreach ($tiles as $url)
     {

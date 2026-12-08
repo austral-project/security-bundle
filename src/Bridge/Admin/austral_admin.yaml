@@ -56,3 +56,16 @@ austral_admin:
           entity_manager:         austral.entity_manager.role
           translate:              male_c
           disabledActions:        [ duplicate ]
+    # The page "my account" of admin-bundle (/me): the form of this module with the user of the session, for every
+    # user of the admin (no role needed there); every query is restricted to that user (AccountAdmin). Not in the
+    # navigation nor the dashboard; its own routes (/account) need its roles, as any module.
+    account:
+      name:                       My account
+      picto:                      austral-picto/user
+      route:                      account
+      class:                      Austral\SecurityBundle\Bridge\Admin\AccountAdmin
+      entity_manager:             austral.entity_manager.user
+      translate:                  male_c
+      navigation:
+        enabled:                  false
+      disabledActions:            [ create, duplicate, delete, toggle ]

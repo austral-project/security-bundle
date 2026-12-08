@@ -21,6 +21,14 @@ services:
     tags:
       - { name: austral.admin }
 
+  # Module "account": the page "my account" of admin-bundle (/me)
+  Austral\SecurityBundle\Bridge\Admin\AccountAdmin:
+    arguments:
+      $tokenStorage: '@security.token_storage'
+      $languages: '%austral_admin.languages.interface%'
+    tags:
+      - { name: austral.admin }
+
   Austral\SecurityBundle\Bridge\Admin\GroupAdmin:
     arguments:
       $roleTree: '@Austral\AdminBundle\Security\RoleTree'

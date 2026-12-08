@@ -121,6 +121,7 @@ The login page and the screens belong to admin-bundle, the admin modules to the 
 | parameters `austral.admin.modules.security_bundle.*.enabled` | `austral_admin: { modules: { security: { children: { users: { enabled: false } } } } }` |
 | `Form\Austral\UserForm` | the form of `Bridge\Admin\AbstractUserAdmin` (form-bundle 4) |
 | `Listener\DashboardListener` | the tiles of the dashboard of admin-bundle |
+| the account page of 3.1 (`/me`) | the page "my account" of admin-bundle, the form of the module `account` (`Bridge\Admin\AccountAdmin`) |
 
 The paths and the roles of the modules do not change. The users, administrators and roles cannot be duplicated
 any more.

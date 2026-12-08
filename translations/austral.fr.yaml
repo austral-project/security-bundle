@@ -1,5 +1,8 @@
 pages:
   names:
+    account:
+      singular:                                 Mon compte
+      plural:                                   Mon compte
     security:
       singular:                                 Sécurité
       plural:                                   Sécurité

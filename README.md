@@ -147,7 +147,13 @@ $requester->request('austral_admin', $login, $request);
 
 With admin-bundle, the bridge `src/Bridge/Admin` adds the modules `security/admin-users`, `security/users`,
 `security/groups` and `security/roles` (their Admin classes and `Bridge/Admin/austral_admin.yaml`). The bridge
-is loaded only when `AustralAdminBundle` is enabled; the login pages and "my account" are in admin-bundle.
+is loaded only when `AustralAdminBundle` is enabled; the login pages are in admin-bundle.
+
+- **My account** (module `account`, `AccountAdmin`): the form of the page "my account" of admin-bundle (`/me`), with
+  the user of the session: name, login, password (the current password required), language and theme of the
+  interface. Every query of the module is restricted to that user, whatever his roles; the module is not in the
+  navigation and has no create, duplicate, delete nor toggle. Extend `AccountAdmin` and set it as the `class` of
+  the module `account` to change the fields.
 
 - **Administrators** (types admin and root) and **users** (type user): list, filters, export CSV / JSON, the
   switch "enabled" in the list.
