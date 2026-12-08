@@ -49,7 +49,7 @@ class AdminUserAdmin extends AbstractUserAdmin
     {
       $choices[$label] = $type;
     }
-    $event->getMapper()->addFieldset('generalInformation')
+    $event->getMapper()->addFieldset('rights')
       ->add(SelectField::create('typeUser', $choices, ['required' => true]));
   }
 

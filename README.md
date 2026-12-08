@@ -75,12 +75,10 @@ austral_security:
     password_reset:
         lifetime:           3600  # seconds a reset link is valid (60 minimum)
         request_interval:   60    # seconds before a new link can be requested for the same user
-    login_link:
-        firewall:           ~     # firewall of security.yaml with "login_link"; no login link when not set
 ```
 
-The lifetime and the number of uses of a login link are set in `security.yaml`, under the `login_link` of the
-firewall.
+The login link has no configuration here: a firewall has it when it has `login_link` in `security.yaml` (lifetime
+and number of uses set there), as for `remember_me`.
 
 ## Usage
 
@@ -135,10 +133,13 @@ public function onPasswordResetRequested(PasswordResetRequestedEvent $event): vo
 
 ### Login link
 
-With `login_link` in the firewall and `austral_security.login_link.firewall` set:
+The handlers of the firewalls with `login_link` are given to `LoginLinkRequester` by `LoginLinkHandlerPass`; the
+page gives its firewall:
 
 ```php
-$container->get('austral.security.login_link')->request($login, $request);
+$requester = $container->get('austral.security.login_link');
+$requester->isEnabled('austral_admin');                  // false when the firewall has no login_link
+$requester->request('austral_admin', $login, $request);
 // dispatches SecurityEvents::LOGIN_LINK_REQUESTED (LoginLinkRequestedEvent: user, URL, expiry)
 ```
 

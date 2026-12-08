@@ -21,14 +21,15 @@ use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\AdminBundle\Page\EntityQuery;
 use Austral\FilterBundle\Filter\BooleanFilter;
 use Austral\FilterBundle\Filter\SearchFilter;
+use Austral\FormBundle\Field\ChoiceField;
 use Austral\FormBundle\Field\EntityField;
 use Austral\FormBundle\Field\PasswordField;
 use Austral\FormBundle\Field\SelectField;
-use Austral\FormBundle\Field\SwitchField;
 use Austral\FormBundle\Field\TextField;
 use Austral\ListBundle\Column\SwitchColumn;
 use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
+use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\PersistentCollection;
@@ -53,12 +54,14 @@ abstract class AbstractUserAdmin extends Admin
    * @param TokenStorageInterface         $tokenStorage
    * @param AuthorizationCheckerInterface $authorizationChecker
    * @param class-string<GroupInterface>  $groupClass
+   * @param class-string<RoleInterface>   $roleClass
    * @param list<string>                  $languages            Languages of the interface
    */
   public function __construct(
     protected readonly TokenStorageInterface $tokenStorage,
     protected readonly AuthorizationCheckerInterface $authorizationChecker,
     protected readonly string $groupClass,
+    protected readonly string $roleClass,
     protected readonly array $languages = ['en', 'fr'],
   ) {
   }
@@ -154,25 +157,27 @@ abstract class AbstractUserAdmin extends Admin
     }
 
     $mapper = $event->getMapper();
-    $mapper->addFieldset('generalInformation', 'fieldset.generalInformation')
-      ->add(TextField::create('username', self::requiredText()))
-      ->add(TextField::create('email', self::requiredText()))
-      ->add(TextField::create('firstname'))
-      ->add(TextField::create('lastname'))
-      ->add(SelectField::create('language', $languages));
-    $this->configureTypeFields($event);
 
-    $rights = $mapper->addFieldset('rights', 'fieldset.permissions', 'right');
-    $rights->add(SwitchField::create('isActive', ['label' => 'fields.enabled.entitled', 'visible' => !$self]));
-    $rights->add(EntityField::create('groups', $this->groupClass, [
-      'form_options' => [
-        'multiple' => true,
-        'expanded' => true,
-        'by_reference' => false,
-        'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')->orderBy('g.name', 'ASC'),
-        'choice_filter' => fn (?GroupInterface $group): bool => null === $group || $this->canGiveGroup($group),
-      ],
-    ]));
+    $mapper->addFieldset('rights', false, 'right')
+      ->add(ChoiceField::create('isActive', [
+        'choices.status.no' => ['value' => false, 'colors' => [
+          'backgroundHighlight' => 'var(--color-2-10)',
+          'colorChecked' => 'var(--color-2-md)',
+          'colorHover' => 'var(--color-2-md)',
+        ]],
+        'choices.status.yes' => ['value' => true, 'colors' => [
+          'backgroundHighlight' => 'var(--others-info-succes-lg)',
+          'colorChecked' => 'var(--others-info-succes-sg)',
+          'colorHover' => 'var(--others-info-succes-sg)',
+        ]],
+      ], ['label' => 'fields.enabled.entitled', 'direction' => ChoiceField::DIRECTION_VERTICAL,  'visible' => !$self]))
+      ->add(SelectField::create('language', $languages));
+
+    $mapper->addFieldset('generalInformation', 'fieldset.generalInformation')
+      ->addGroup('name')
+        ->add(TextField::create('firstname'))
+        ->add(TextField::create('lastname'))
+      ->end();
 
     $constraints = [new Regex(pattern: PasswordField::MATCH_DEFAULT, message: 'errors.plainPassword.regex')];
     if ($event->isCreate())
@@ -180,11 +185,37 @@ abstract class AbstractUserAdmin extends Admin
       $constraints[] = new NotBlank(message: 'errors.plainPassword.blank');
     }
     $mapper->addFieldset('password', 'fieldset.connexionInformation')
+      ->addGroup('login')
+        ->add(TextField::create('username', self::requiredText()))
+        ->add(TextField::create('email', self::requiredText()))
+      ->end()
       ->add(PasswordField::create('plainPassword', [
         'auto_constraints' => false,
         'required' => $event->isCreate(),
         'constraints' => $constraints,
       ]));
+
+    $permissions = $mapper->addFieldset('permissions', 'fieldset.permissions');
+    $permissions->add(EntityField::create('securityRoles', $this->roleClass, [
+      'form_options' => [
+        'multiple' => true,
+        'expanded' => false,
+        'by_reference' => false,
+        'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('r')->orderBy('r.name', 'ASC'),
+        'choice_filter' => fn (?RoleInterface $role): bool => null === $role || $this->canGiveRole($role),
+      ],
+    ]));
+    $permissions->add(EntityField::create('groups', $this->groupClass, [
+      'form_options' => [
+        'multiple' => true,
+        'expanded' => false,
+        'by_reference' => false,
+        'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')->orderBy('g.name', 'ASC'),
+        'choice_filter' => fn (?GroupInterface $group): bool => null === $group || $this->canGiveGroup($group),
+      ],
+    ]));
+
+    $this->configureTypeFields($event);
   }
 
   /**
@@ -298,6 +329,27 @@ abstract class AbstractUserAdmin extends Admin
       {
         return false;
       }
+    }
+
+    return true;
+  }
+
+  /**
+   * A role is given by a user who has all its roles.
+   *
+   * @param RoleInterface $role
+   *
+   * @return bool
+   */
+  protected function canGiveRole(RoleInterface $role): bool
+  {
+    if ($this->isRoot())
+    {
+      return true;
+    }
+    if (!$this->authorizationChecker->isGranted($role))
+    {
+      return false;
     }
 
     return true;

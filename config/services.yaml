@@ -83,11 +83,12 @@ services:
     alias: Austral\SecurityBundle\Password\PasswordResetManager
     public: true
 
-##### Login link ($loginLinkHandler and $firewall are set by the extension)
+##### Login link (handlers of the firewalls with "login_link": LoginLinkHandlerPass)
   Austral\SecurityBundle\LoginLink\LoginLinkRequester:
     arguments:
       $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'
       $dispatcher: '@event_dispatcher'
+      $handlers: !service_locator { }
 
   austral.security.login_link:
     alias: Austral\SecurityBundle\LoginLink\LoginLinkRequester

@@ -9,11 +9,14 @@
  * file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace Austral\SecurityBundle\LoginLink;
 
 use Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface;
 use Austral\SecurityBundle\Event\LoginLinkRequestedEvent;
 use Austral\SecurityBundle\Event\SecurityEvents;
+use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Security\Http\LoginLink\LoginLinkHandlerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -26,50 +29,57 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  * Nothing happens for an unknown or disabled user. The pages that call request() should limit the requests
  * (rate limiter).
  *
+ * The handlers of the firewalls with "login_link" in security.yaml are found by LoginLinkHandlerPass: the
+ * page that asks for a link gives its firewall (the admin gives "austral_admin").
+ *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
 final class LoginLinkRequester
 {
   /**
-   * @param UserEntityManagerInterface     $users
-   * @param EventDispatcherInterface       $dispatcher
-   * @param LoginLinkHandlerInterface|null $loginLinkHandler Handler of the firewall, null when login_link is not enabled
-   * @param string|null                    $firewall         Firewall of the application (austral_security.login_link.firewall)
+   * @param UserEntityManagerInterface $users
+   * @param EventDispatcherInterface   $dispatcher
+   * @param ContainerInterface         $handlers   Login link handlers by firewall name (LoginLinkHandlerPass)
    */
   public function __construct(
     private readonly UserEntityManagerInterface $users,
     private readonly EventDispatcherInterface $dispatcher,
-    private readonly ?LoginLinkHandlerInterface $loginLinkHandler = null,
-    private readonly ?string $firewall = null,
+    private readonly ContainerInterface $handlers,
   ) {
   }
 
   /**
-   * @return bool False when the firewall has no login_link
+   * @param string $firewall
+   *
+   * @return bool False when the firewall has no login_link in security.yaml
    */
-  public function isEnabled(): bool
+  public function isEnabled(string $firewall): bool
   {
-    return null !== $this->loginLinkHandler;
+    return $this->handlers->has($firewall);
   }
 
   /**
-   * @param string       $login   Email or username
-   * @param Request|null $request Request of the page, for the host of the link
+   * @param string       $firewall Firewall with "login_link" in security.yaml
+   * @param string       $login    Email or username
+   * @param Request|null $request  Request of the page, for the host of the link
    *
    * @return void
+   *
+   * @throws \LogicException when the firewall has no login_link
    */
-  public function request(string $login, ?Request $request = null): void
+  public function request(string $firewall, string $login, ?Request $request = null): void
   {
-    if (null === $this->loginLinkHandler)
+    $handler = $this->handlers->has($firewall) ? $this->handlers->get($firewall) : null;
+    if (!$handler instanceof LoginLinkHandlerInterface)
     {
-      throw new \LogicException(null === $this->firewall ? 'The login link is not enabled: set "austral_security.login_link.firewall" to a firewall with "login_link" in security.yaml.' : \sprintf('The login link is not enabled: add "login_link" to the firewall "%s" in security.yaml.', $this->firewall));
+      throw new \LogicException(\sprintf('The login link is not enabled: add "login_link" to the firewall "%s" in security.yaml.', $firewall));
     }
     $user = $this->users->retrieveByLogin(trim($login));
     if (null === $user || !$user->getIsActive())
     {
       return;
     }
-    $details = $this->loginLinkHandler->createLoginLink($user, $request);
+    $details = $handler->createLoginLink($user, $request);
     $this->dispatcher->dispatch(new LoginLinkRequestedEvent($user, $details->getUrl(), $details->getExpiresAt()), SecurityEvents::LOGIN_LINK_REQUESTED);
   }
 }

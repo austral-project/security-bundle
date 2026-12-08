@@ -102,13 +102,8 @@ the one of the back office is documented by admin-bundle. Keep in `config/packag
 - the hasher `auto` (see Passwords)
 - remove `enable_authenticator_manager`, replace `IS_AUTHENTICATED_ANONYMOUSLY` by `PUBLIC_ACCESS`
 
-For the login link, add `login_link` to the firewall and set its name:
-
-```yaml
-austral_security:
-    login_link:
-        firewall: austral_admin
-```
+For the login link, add `login_link` to the firewall; in the back office, enable its page with
+`austral_admin.security.login_link: true` (see admin-bundle).
 
 `security.authorization_checker` is no longer replaced: a root user is granted everything by the `RootVoter`
 (priority 1000), the other users go through the usual voters.

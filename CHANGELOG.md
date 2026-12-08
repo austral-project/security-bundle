@@ -13,12 +13,14 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 ### Added
 
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
-  `password_reset.request_interval`, `login_link.firewall`
+  `password_reset.request_interval`
 - `PasswordResetManager` (`austral.security.password_reset`): reset link with a selector and a verifier (only
   the SHA-256 hash of the verifier is saved), expiry, one use, one link per request interval, no user
   enumeration; events `SecurityEvents::PASSWORD_RESET_REQUESTED` and `SecurityEvents::PASSWORD_RESET`
-- `LoginLinkRequester` (`austral.security.login_link`): login link of the firewall (Symfony `login_link`),
-  event `SecurityEvents::LOGIN_LINK_REQUESTED`
+- `LoginLinkRequester` (`austral.security.login_link`): login link of a firewall (Symfony `login_link`),
+  `isEnabled($firewall)` and `request($firewall, $login, $request)`, event `SecurityEvents::LOGIN_LINK_REQUESTED`;
+  the handlers of the firewalls with `login_link` are found by `LoginLinkHandlerPass` (tag
+  `security.authenticator.login_linker`), nothing to configure
 - Bridge with admin-bundle (`Bridge/Admin`, loaded when `AustralAdminBundle` is enabled): the modules of the
   administrators, users, groups and roles on the admin-bundle 4 API, POST + CSRF actions, the rights of a user
   who is not root restricted (root users hidden, type root, groups and roles he does not have)
@@ -50,6 +52,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- Translations `roles.show` and `roles.status` (actions of the errors of log-bundle), missing in the permissions of a group.
 - Passwords hashed as `password@salt`: no user created in 4.x could log in
 - `refreshUser()` raised an error for a disabled user (500 error), reloaded by username and threw
   `UnsupportedUserException` for a deleted user

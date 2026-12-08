@@ -6,6 +6,7 @@ services:
       $tokenStorage: '@security.token_storage'
       $authorizationChecker: '@security.authorization_checker'
       $groupClass: '%austral.entity.group.class%'
+      $roleClass: '%austral.entity.role.class%'
       $languages: '%austral_admin.languages.interface%'
     tags:
       - { name: austral.admin }
@@ -15,6 +16,7 @@ services:
       $tokenStorage: '@security.token_storage'
       $authorizationChecker: '@security.authorization_checker'
       $groupClass: '%austral.entity.group.class%'
+      $roleClass: '%austral.entity.role.class%'
       $languages: '%austral_admin.languages.interface%'
     tags:
       - { name: austral.admin }

@@ -34,6 +34,9 @@ errors:
   plainPassword:
     repeat:                                     Le password n'est pas identique
     regex:                                      Le mot de passe doit comporter au moins 8 caractères, contenir 1 majuscule, 1 minuscule et 1 chiffre.
+    blank:                                      Le mot de passe est obligatoire.
+  role:
+    format:                                     Une permission commence par « ROLE_ » suivi de majuscules, de chiffres et de « _ ».
 
 authentication:
   login:                                        Email // Nom d'utilisateur
@@ -63,19 +66,23 @@ fields:
       master:
         first:                                  Mot de passe
         second:                                 Vérification du mot de passe
+  keyname:
+    entitled:                                   Clé
+  enabled:
+    entitled:                                   Activé
 
-# Bridge avec admin-bundle (clés à plat)
-'fields.keyname.entitled': Clé
-'fields.enabled.entitled': Activé
-'helpers.keyname': Calculée à partir du nom si elle est vide.
-'errors.plainPassword.blank': Le mot de passe est obligatoire.
-'errors.role.format': 'Une permission commence par « ROLE_ » suivi de majuscules, de chiffres et de « _ ».'
-'roles.list': Accès
-'roles.create': Créer
-'roles.edit': Modifier
-'roles.duplicate': Dupliquer
-'roles.delete': Supprimer
-'roles.truncate': Tout supprimer
-'roles.toggle': Modifier depuis la liste
-'roles.sort': Trier
-'roles.export': Exporter
+helpers:
+  keyname:                                      Calculée à partir du nom si elle est vide.
+
+roles:
+  list:                                         Accès
+  create:                                       Créer
+  edit:                                         Modifier
+  duplicate:                                    Dupliquer
+  delete:                                       Supprimer
+  truncate:                                     Tout supprimer
+  toggle:                                       Modifier depuis la liste
+  sort:                                         Trier
+  export:                                       Exporter
+  show:                                         Voir
+  status:                                       Changer le statut

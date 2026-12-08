@@ -20,7 +20,7 @@ security:
       security:                 false
 
     austral_admin:
-      pattern:                  ^/%austral.admin.path%
+      pattern:                  ^%austral_admin.path%
       lazy:                     true
       provider:                 austral_security_user
       user_checker:             austral.security.user_checker
@@ -53,6 +53,6 @@ security:
 
   # Only the first matching rule is used
   access_control:
-    - { path: '^/%austral.admin.path%/(login|logout|password)', roles: PUBLIC_ACCESS }
-    - { path: '^/%austral.admin.path%/translation-([a-z]{2})\.js$', roles: PUBLIC_ACCESS }
-    - { path: '^/%austral.admin.path%', roles: ROLE_ADMIN_ACCESS }
+    - { path: '^%austral_admin.path%/(login|logout|password)', roles: PUBLIC_ACCESS }
+    - { path: '^%austral_admin.path%/translation-([a-z]{2})\.js$', roles: PUBLIC_ACCESS }
+    - { path: '^%austral_admin.path%', roles: ROLE_ADMIN_ACCESS }

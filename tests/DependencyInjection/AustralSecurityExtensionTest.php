@@ -21,6 +21,7 @@ use Austral\SecurityBundle\Bridge\Admin\RoleAdmin;
 use Austral\SecurityBundle\Bridge\Admin\UserAdmin;
 use Austral\SecurityBundle\Command\UserCommand;
 use Austral\SecurityBundle\DependencyInjection\AustralSecurityExtension;
+use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
@@ -85,8 +86,10 @@ final class AustralSecurityExtensionTest extends TestCase
   public function testThePublicServices(): void
   {
     $kit = new SecurityKit();
-    $container = $this->load(['login_link' => ['firewall' => 'austral_admin']]);
-    $container->register('security.authenticator.login_link_handler.austral_admin', FakeLoginLinkHandler::class);
+    $container = $this->load();
+    $container->register('security.authenticator.login_link_handler.austral_admin', FakeLoginLinkHandler::class)
+      ->addTag(LoginLinkHandlerPass::TAG, ['firewall' => 'austral_admin']);
+    $container->addCompilerPass(new LoginLinkHandlerPass());
     $container->compile();
     $container->set('doctrine.orm.entity_manager', $kit->doctrine);
     $container->set('event_dispatcher', $kit->dispatcher);
@@ -104,32 +107,20 @@ final class AustralSecurityExtensionTest extends TestCase
     self::assertSame(900, $passwordReset->getLifetime());
     $loginLink = $container->get('austral.security.login_link');
     self::assertInstanceOf(LoginLinkRequester::class, $loginLink);
-    self::assertTrue($loginLink->isEnabled());
+    self::assertTrue($loginLink->isEnabled('austral_admin'), 'Enabled by "login_link" in the firewall, nothing to configure.');
   }
 
-  public function testNoFirewallNoLoginLink(): void
+  public function testAFirewallWithoutLoginLink(): void
   {
     $container = $this->load();
-    $container->register('security.authenticator.login_link_handler.austral_admin', FakeLoginLinkHandler::class);
+    $container->addCompilerPass(new LoginLinkHandlerPass());
     $container->compile();
     $container->set('doctrine.orm.entity_manager', new SecurityKit()->doctrine);
     $container->set('event_dispatcher', new SecurityKit()->dispatcher);
 
     $loginLink = $container->get('austral.security.login_link');
     self::assertInstanceOf(LoginLinkRequester::class, $loginLink);
-    self::assertFalse($loginLink->isEnabled(), 'The bundle does not guess the firewall of the application.');
-  }
-
-  public function testTheFirewallHasNoLoginLink(): void
-  {
-    $container = $this->load(['login_link' => ['firewall' => 'main']]);
-    $container->compile();
-    $container->set('doctrine.orm.entity_manager', new SecurityKit()->doctrine);
-    $container->set('event_dispatcher', new SecurityKit()->dispatcher);
-
-    $loginLink = $container->get('austral.security.login_link');
-    self::assertInstanceOf(LoginLinkRequester::class, $loginLink);
-    self::assertFalse($loginLink->isEnabled());
+    self::assertFalse($loginLink->isEnabled('austral_admin'));
   }
 
   public function testTheInterfacesAreResolvedToTheEntitiesOfTheApplication(): void

@@ -9,8 +9,12 @@
  * file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace Austral\SecurityBundle;
 
+use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
 
 /**
@@ -20,4 +24,23 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
  */
 class AustralSecurityBundle extends Bundle
 {
+  /**
+   * @param ContainerBuilder $container
+   *
+   * @return void
+   */
+  public function build(ContainerBuilder $container): void
+  {
+    parent::build($container);
+    $container->addCompilerPass(new LoginLinkHandlerPass());
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getPath(): string
+  {
+    // Modern structure: config/, templates/, translations/, assets/ and public/ are at the root of the bundle
+    return \dirname(__DIR__);
+  }
 }

@@ -9,20 +9,19 @@
  * file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace Austral\SecurityBundle\DependencyInjection;
 
 use Austral\AdminBundle\DependencyInjection\AdminModulesPrepender;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
-use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
-use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Austral Security Extension.
@@ -76,22 +75,12 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
     $container->setParameter('austral_security.password_reset.lifetime', $config['password_reset']['lifetime']);
     $container->setParameter('austral_security.password_reset.request_interval', $config['password_reset']['request_interval']);
 
-    $loader = new YamlFileLoader($container, new FileLocator(__DIR__.'/../Resources/config'));
+    $loader = new YamlFileLoader($container, new FileLocator(\dirname(__DIR__, 2).'/config'));
     $loader->load('services.yaml');
     $loader->load('austral_entity_file.yaml');
     if (self::isBundleEnabled($container, 'AustralAdminBundle'))
     {
       $loader->load('bridge/admin.yaml');
-    }
-
-    // The firewall is in the security.yaml of the application; its login_link handler exists only when it has
-    // "login_link".
-    $firewall = $config['login_link']['firewall'];
-    if (\is_string($firewall) && '' !== $firewall)
-    {
-      $container->getDefinition(LoginLinkRequester::class)
-        ->setArgument('$loginLinkHandler', new Reference("security.authenticator.login_link_handler.{$firewall}", ContainerInterface::NULL_ON_INVALID_REFERENCE))
-        ->setArgument('$firewall', $firewall);
     }
   }
 

@@ -29,7 +29,6 @@ final class ConfigurationTest extends TestCase
         'group' => 'App\Entity\Austral\SecurityBundle\Group',
       ],
       'password_reset' => ['lifetime' => 3600, 'request_interval' => 60],
-      'login_link' => ['firewall' => null],
     ], $this->process([]));
   }
 
@@ -37,11 +36,10 @@ final class ConfigurationTest extends TestCase
   {
     $config = $this->process([
       'password_reset' => ['lifetime' => 900, 'request_interval' => 0],
-      'login_link' => ['firewall' => 'admin'],
     ]);
 
     self::assertSame(['lifetime' => 900, 'request_interval' => 0], $config['password_reset']);
-    self::assertSame(['firewall' => 'admin'], $config['login_link']);
+    self::assertArrayNotHasKey('login_link', $config, 'The login link is enabled by the firewall (security.yaml) and by austral_admin.security.login_link.');
   }
 
   public function testALifetimeOfAtLeastAMinute(): void

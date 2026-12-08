@@ -12,6 +12,7 @@
     "Austral\\AdminBundle\\Security\\RoleTree",
     "Austral\\FilterBundle\\Filter\\BooleanFilter",
     "Austral\\FilterBundle\\Filter\\SearchFilter",
+    "Austral\\FormBundle\\Field\\ChoiceField",
     "Austral\\FormBundle\\Field\\EntityField",
     "Austral\\FormBundle\\Field\\PasswordField",
     "Austral\\FormBundle\\Field\\SelectField",
