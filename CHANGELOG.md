@@ -42,6 +42,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Changed
 
+- **BREAKING** Every PHP file is in strict mode (`declare(strict_types=1)`): a scalar of the wrong type given to a method of the bundle (an `int` for a `string`, a numeric string for an `int`…) throws a `TypeError` instead of being converted
 - Sources in `src/`, PHP 8.4, Symfony 7.4, Doctrine ORM 3; explicit services (no autowiring), public aliases
   `austral.*` only
 - The join column of `austral_security_user_group` is `group_id` (it was `role_id`)

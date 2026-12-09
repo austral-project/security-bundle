@@ -9,6 +9,8 @@
  * file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace Austral\SecurityBundle\EntityManager\Interfaces;
 
 use Austral\EntityBundle\EntityManager\EntityManagerORMInterface;
