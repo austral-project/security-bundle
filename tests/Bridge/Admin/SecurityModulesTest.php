@@ -200,7 +200,7 @@ final class SecurityModulesTest extends AdminWebTestCase
     sort($roles);
     self::assertSame(['ROLE_SECURITY_USERS_DELETE', 'ROLE_SECURITY_USERS_EDIT'], $roles);
     $role = $this->doctrine()->getRepository(Role::class)->findOneBy(['role' => 'ROLE_SECURITY_USERS_DELETE']);
-    self::assertSame('Users - delete', $role?->getName());
+    self::assertSame('Security / Users - delete', $role?->getName());
   }
 
   public function testARoleIsNotTurnedIntoAnotherOne(): void

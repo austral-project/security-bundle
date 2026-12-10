@@ -127,7 +127,7 @@ class GroupAdmin extends Admin
       $group = $fieldset->addGroup(str_replace('/', '-', $definition->getPath()), "pages.names.{$definition->getTranslationKey()}.plural");
       foreach ($roles as $role => $action)
       {
-        $name = RoleTree::name($definition, $action);
+        $name = $this->roleTree->name($definition, $action);
         $group->add(SwitchField::create($role, [
           'label' => "roles.{$action}",
           'mapped' => true,
