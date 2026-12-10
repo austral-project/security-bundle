@@ -150,7 +150,7 @@ With admin-bundle, the bridge `src/Bridge/Admin` adds the modules `security/admi
 is loaded only when `AustralAdminBundle` is enabled; the login pages are in admin-bundle.
 
 - **My account** (module `account`, `AccountAdmin`): the form of the page "my account" of admin-bundle (`/me`), with
-  the user of the session: name, login, password (the current password required), language and theme of the
+  the user of the session: name, login, password (the current password required only to change it), language and theme of the
   interface. Every query of the module is restricted to that user, whatever his roles; the module is not in the
   navigation and has no create, duplicate, delete nor toggle. Extend `AccountAdmin` and set it as the `class` of
   the module `account` to change the fields.

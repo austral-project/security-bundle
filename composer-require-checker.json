@@ -22,9 +22,12 @@
     "Austral\\ListBundle\\Column\\ChoicesColumn",
     "Austral\\ListBundle\\Column\\SwitchColumn",
     "Austral\\ListBundle\\Column\\ValueColumn",
+    "Symfony\\Component\\Form\\FormInterface",
     "Symfony\\Component\\String\\Slugger\\AsciiSlugger",
+    "Symfony\\Component\\Validator\\Constraints\\Callback",
     "Symfony\\Component\\Validator\\Constraints\\NotBlank",
-    "Symfony\\Component\\Validator\\Constraints\\Regex"
+    "Symfony\\Component\\Validator\\Constraints\\Regex",
+    "Symfony\\Component\\Validator\\Context\\ExecutionContextInterface"
   ],
   "php-core-extensions": [
     "Core",

@@ -27,7 +27,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 - Module `account` of the bridge (`AccountAdmin`): the form of "my account" of admin-bundle (`/me`), with the
   user of the session; every query of the module is restricted to that user, whatever his roles; not in the
   navigation, no create, duplicate, delete nor toggle; fields: name, login, password (the current password
-  required), language and theme of the interface (`pages.names.account.*`)
+  required only to change it), language and theme of the interface (`pages.names.account.*`)
 - `RootVoter`: a root user has all the rights
 - `UserChecker` (`austral.security.user_checker`): a disabled user cannot log in
 - `PasswordUpdater` (`austral.security.password_updater`) and `PasswordListener`: the plain password is hashed

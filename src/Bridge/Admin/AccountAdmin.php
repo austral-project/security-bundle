@@ -23,17 +23,21 @@ use Austral\FormBundle\Field\TextField;
 use Austral\FormBundle\Layout\Fieldset;
 use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Validator\Constraints\UserPassword;
+use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Constraints\Regex;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /**
  * Austral Account Admin.
  *
  * Module "account": the page "my account" of admin-bundle (/me), the form of the module with the user of the session.
  * Every query of the module is restricted to that user: nobody reaches another account here, whatever his roles.
- * The fields: name, login, password (the current password required to save), language and theme of the interface.
+ * The fields: name, login, password (the current password required only to change it), language and theme of the
+ * interface.
  * An application changes them as for any module: its own Admin class in the YAML of the module, or a listener of
  * AdminEvents::FORM_CONFIGURE.
  *
@@ -129,10 +133,33 @@ class AccountAdmin extends Admin
       ->add(PasswordField::create('currentPassword', [
         'repeat' => false,
         'mapped' => false,
-        'required' => true,
+        'required' => false,
         'auto_constraints' => false,
-        'constraints' => [new UserPassword(message: 'errors.currentPassword.invalid')],
+        'constraints' => [new Callback(self::validateCurrentPassword(...))],
       ]));
+  }
+
+  /**
+   * validateCurrentPassword
+   * The current password is checked only when a new password is given: the other fields of the account are saved
+   * without it.
+   *
+   * @param mixed                     $value   The current password given in the form
+   * @param ExecutionContextInterface $context
+   *
+   * @return void
+   */
+  public static function validateCurrentPassword(mixed $value, ExecutionContextInterface $context): void
+  {
+    $form = $context->getRoot();
+    $user = $form instanceof FormInterface ? $form->getData() : null;
+    if (!$user instanceof UserInterface || null === $user->getPlainPassword() || '' === $user->getPlainPassword())
+    {
+      return;
+    }
+    $context->getValidator()
+      ->inContext($context)
+      ->validate($value, new UserPassword(message: 'errors.currentPassword.invalid'));
   }
 
   /**

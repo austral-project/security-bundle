@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Tests\Bridge\Admin;
 
 /**
- * The module "account" (AccountAdmin), the form of "my account": its routes need its roles, and every query is
- * restricted to the user of the session, whatever his roles.
+ * The module "account" (AccountAdmin), the form of "my account": its routes need its roles, every query is restricted
+ * to the user of the session, whatever his roles, and the current password is needed only to change the password.
  */
 final class AccountModuleTest extends AdminWebTestCase
 {
@@ -59,19 +59,41 @@ final class AccountModuleTest extends AdminWebTestCase
     self::assertCount(0, $crawler->filter('[name="form[isActive]"]'));
   }
 
-  public function testTheCurrentPasswordIsNeededToSave(): void
+  public function testTheAccountIsSavedWithoutTheCurrentPasswordWhenThePasswordIsKept(): void
   {
     $this->login('root');
     $root = $this->findUser('root');
-    $url = "/austral-admin/account/{$root->getId()}/edit";
-    $crawler = $this->client->request('GET', $url);
-    $this->client->submit($crawler->filter('form[name="form"]')->form(['form[firstname]' => 'Jane', 'form[currentPassword]' => 'wrong']));
-    self::assertResponseStatusCodeSame(422);
-
-    $crawler = $this->client->request('GET', $url);
-    $this->client->submit($crawler->filter('form[name="form"]')->form(['form[firstname]' => 'Jane', 'form[currentPassword]' => 'secret']));
+    $password = $root->getPassword();
+    $crawler = $this->client->request('GET', "/austral-admin/account/{$root->getId()}/edit");
+    $this->client->submit($crawler->filter('form[name="form"]')->form(['form[firstname]' => 'Jane']));
     self::assertResponseRedirects();
     $this->doctrine()->clear();
-    self::assertSame('Jane', $this->findUser('root')->getFirstname());
+    $root = $this->findUser('root');
+    self::assertSame('Jane', $root->getFirstname());
+    self::assertSame($password, $root->getPassword(), 'The password is kept.');
+  }
+
+  public function testTheCurrentPasswordIsNeededToChangeThePassword(): void
+  {
+    $this->login('root');
+    $root = $this->findUser('root');
+    $password = $root->getPassword();
+    $url = "/austral-admin/account/{$root->getId()}/edit";
+    $newPassword = ['form[plainPassword][first]' => 'NewSecret1', 'form[plainPassword][second]' => 'NewSecret1'];
+
+    foreach (['' => 'empty', 'wrong' => 'wrong'] as $currentPassword => $case)
+    {
+      $crawler = $this->client->request('GET', $url);
+      $this->client->submit($crawler->filter('form[name="form"]')->form($newPassword + ['form[currentPassword]' => (string) $currentPassword]));
+      self::assertResponseStatusCodeSame(422, "Current password {$case}.");
+      $this->doctrine()->clear();
+      self::assertSame($password, $this->findUser('root')->getPassword(), "Current password {$case}: the password is kept.");
+    }
+
+    $crawler = $this->client->request('GET', $url);
+    $this->client->submit($crawler->filter('form[name="form"]')->form($newPassword + ['form[currentPassword]' => 'secret']));
+    self::assertResponseRedirects();
+    $this->doctrine()->clear();
+    self::assertNotSame($password, $this->findUser('root')->getPassword(), 'The password is changed.');
   }
 }
