@@ -188,8 +188,8 @@ abstract class AbstractUserAdmin extends Admin
     }
     $mapper->addFieldset('password', 'fieldset.connexionInformation')
       ->addGroup('login')
-        ->add(TextField::create('username', self::requiredText()))
-        ->add(TextField::create('email', self::requiredText()))
+        ->add(TextField::create('username', $this->requiredText()))
+        ->add(TextField::create('email', $this->requiredText()))
       ->end()
       ->add(PasswordField::create('plainPassword', [
         'auto_constraints' => false,
@@ -360,7 +360,7 @@ abstract class AbstractUserAdmin extends Admin
   /**
    * @return string
    */
-  protected static function alias(): string
+  protected function alias(): string
   {
     return EntityQuery::ROOT_ALIAS;
   }
@@ -370,7 +370,7 @@ abstract class AbstractUserAdmin extends Admin
    *
    * @return array<string, mixed>
    */
-  protected static function requiredText(): array
+  protected function requiredText(): array
   {
     return ['required' => true, 'constraints' => [new NotBlank()], 'form_options' => ['empty_data' => '']];
   }

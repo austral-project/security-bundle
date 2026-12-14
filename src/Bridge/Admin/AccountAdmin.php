@@ -120,8 +120,8 @@ class AccountAdmin extends Admin
         ->add(TextField::create('lastname'))
       ->end()
       ->addGroup('login')
-        ->add(TextField::create('username', self::requiredText()))
-        ->add(TextField::create('email', self::requiredText()))
+        ->add(TextField::create('username', $this->requiredText()))
+        ->add(TextField::create('email', $this->requiredText()))
       ->end();
 
     $mapper->addFieldset('password', 'fieldset.password')
@@ -175,7 +175,7 @@ class AccountAdmin extends Admin
   /**
    * @return array<string, mixed>
    */
-  protected static function requiredText(): array
+  protected function requiredText(): array
   {
     return ['required' => true, 'constraints' => [new NotBlank()], 'form_options' => ['empty_data' => '']];
   }

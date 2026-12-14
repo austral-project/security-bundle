@@ -88,7 +88,7 @@ final class PasswordResetManager
     $selector = bin2hex(random_bytes(self::SELECTOR_BYTES));
     $verifier = bin2hex(random_bytes(self::VERIFIER_BYTES));
     $expiresAt = $now->modify("+{$this->lifetime} seconds");
-    $user->setPasswordReset($selector, self::hash($verifier), $expiresAt);
+    $user->setPasswordReset($selector, $this->hash($verifier), $expiresAt);
     $this->users->updateUser($user);
 
     $token = $selector.$verifier;
@@ -121,7 +121,7 @@ final class PasswordResetManager
       return null;
     }
 
-    return hash_equals($hash, self::hash(substr($token, $selectorLength))) ? $user : null;
+    return hash_equals($hash, $this->hash(substr($token, $selectorLength))) ? $user : null;
   }
 
   /**
@@ -163,7 +163,7 @@ final class PasswordResetManager
    *
    * @return string
    */
-  private static function hash(string $verifier): string
+  private function hash(string $verifier): string
   {
     return hash('sha256', $verifier);
   }

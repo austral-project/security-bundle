@@ -150,3 +150,20 @@ A custom user class implements `Austral\Contracts\File\CropperInterface` (throug
 ### Sessions
 
 The user stored in the session changes: the users are logged out once after the upgrade.
+
+### Protected helper methods are no longer static
+
+These protected methods are now instance methods:
+
+- `AbstractUserAdmin::alias()` and `requiredText()`
+- `AccountAdmin::requiredText()`
+
+A subclass that overrides one of them must declare it without `static` (PHP refuses a static method that overrides a non-static one). A call through `self::` or `static::` from an instance method still works; prefer `$this->`.
+
+```php
+// Before
+protected static function viewBox(string $path): string
+
+// After
+protected function viewBox(string $path): string
+```

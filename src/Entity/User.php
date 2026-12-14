@@ -226,7 +226,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
       'email' => $this->email,
       'typeUser' => $this->typeUser,
       'isActive' => $this->isActive,
-      'passwordFingerprint' => self::fingerprint($this->password),
+      'passwordFingerprint' => $this->fingerprint($this->password),
     ];
   }
 
@@ -264,7 +264,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     return $user->getId() === $this->id
       && $user->getUserIdentifier() === $this->getUserIdentifier()
       && $user->getIsActive()
-      && hash_equals($this->passwordFingerprint ?? self::fingerprint($this->password), self::fingerprint($user->getPassword()));
+      && hash_equals($this->passwordFingerprint ?? $this->fingerprint($this->password), $this->fingerprint($user->getPassword()));
   }
 
   /**
@@ -272,7 +272,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
    *
    * @return string
    */
-  private static function fingerprint(?string $password): string
+  private function fingerprint(?string $password): string
   {
     return hash('sha256', (string) $password);
   }
