@@ -23,10 +23,10 @@ use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\AdminBundle\Page\EntityQuery;
 use Austral\FilterBundle\Filter\BooleanFilter;
 use Austral\FilterBundle\Filter\SearchFilter;
-use Austral\FormBundle\Field\ChoiceField;
 use Austral\FormBundle\Field\EntityField;
 use Austral\FormBundle\Field\PasswordField;
 use Austral\FormBundle\Field\SelectField;
+use Austral\FormBundle\Field\SwitcherField;
 use Austral\FormBundle\Field\TextField;
 use Austral\ListBundle\Column\SwitchColumn;
 use Austral\ListBundle\Column\ValueColumn;
@@ -161,7 +161,7 @@ abstract class AbstractUserAdmin extends Admin
     $mapper = $event->getMapper();
 
     $mapper->addFieldset('rights', false, 'right')
-      ->add(ChoiceField::create('isActive', [
+      ->add(SwitcherField::create('isActive', [
         'choices.status.no' => ['value' => false, 'colors' => [
           'backgroundHighlight' => 'var(--color-2-10)',
           'colorChecked' => 'var(--color-2-md)',
@@ -172,7 +172,7 @@ abstract class AbstractUserAdmin extends Admin
           'colorChecked' => 'var(--others-info-succes-sg)',
           'colorHover' => 'var(--others-info-succes-sg)',
         ]],
-      ], ['label' => 'fields.enabled.entitled', 'direction' => ChoiceField::DIRECTION_VERTICAL,  'visible' => !$self]))
+      ], ['label' => 'fields.enabled.entitled', 'visible' => !$self]))
       ->add(SelectField::create('language', $languages));
 
     $mapper->addFieldset('generalInformation', 'fieldset.generalInformation')

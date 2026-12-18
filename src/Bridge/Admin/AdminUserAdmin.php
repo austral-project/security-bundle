@@ -15,8 +15,8 @@ namespace Austral\SecurityBundle\Bridge\Admin;
 
 use Austral\AdminBundle\Event\FormAdminEvent;
 use Austral\AdminBundle\Event\ListAdminEvent;
-use Austral\FormBundle\Field\ChoiceField;
 use Austral\FormBundle\Field\SelectField;
+use Austral\FormBundle\Field\SwitcherField;
 use Austral\ListBundle\Column\ChoicesColumn;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Doctrine\ORM\QueryBuilder;
@@ -54,11 +54,11 @@ class AdminUserAdmin extends AbstractUserAdmin
     }
     $event->getMapper()->addFieldset('rights')
       ->add(SelectField::create('typeUser', $choices, ['required' => true]))
-      ->add(ChoiceField::create('interfaceTheme', [
+      ->add(SwitcherField::create('interfaceTheme', [
         'choices.interfaceTheme.auto' => UserInterface::USER_INTERFACE_AUTO,
         'choices.interfaceTheme.light' => UserInterface::USER_INTERFACE_LIGHT,
         'choices.interfaceTheme.dark' => UserInterface::USER_INTERFACE_DARK,
-      ], ['direction' => ChoiceField::DIRECTION_VERTICAL]));
+      ]));
   }
 
   /**

@@ -42,6 +42,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Changed
 
+- Admin: `isActive` of a user and `interfaceTheme` of an administrator are `SwitcherField`s of form-bundle instead of `ChoiceField`s with `direction` `vertical` (removed from form-bundle): same choices, colors and rendering
 - **BREAKING** The protected helper methods are no longer static: `AbstractUserAdmin::alias()` and `requiredText()`; `AccountAdmin::requiredText()`. A subclass that overrides one of them declares it without `static`.
 - Form of the groups (`Bridge/Admin/GroupAdmin`): the roles created on the fly get the name of admin-bundle `RoleTree::name()` (`Security / Users - delete`)
 - **BREAKING** Every PHP file is in strict mode (`declare(strict_types=1)`): a scalar of the wrong type given to a method of the bundle (an `int` for a `string`, a numeric string for an `int`…) throws a `TypeError` instead of being converted

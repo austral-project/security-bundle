@@ -19,6 +19,7 @@
     "Austral\\FormBundle\\Field\\SelectField",
     "Austral\\FormBundle\\Field\\SwitchField",
     "Austral\\FormBundle\\Field\\TextField",
+    "Austral\\FormBundle\\Field\\SwitcherField",
     "Austral\\ListBundle\\Column\\ChoicesColumn",
     "Austral\\ListBundle\\Column\\SwitchColumn",
     "Austral\\ListBundle\\Column\\ValueColumn",
