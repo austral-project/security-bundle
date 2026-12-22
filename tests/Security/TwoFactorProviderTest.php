@@ -96,11 +96,11 @@ final class TwoFactorProviderTest extends TestCase
   }
 
   /**
-   * testOnlyTheEmailMethodSendsACode
+   * testWithoutTheEmailMethodNoCodeIsSent
    *
    * @return void
    */
-  public function testOnlyTheEmailMethodSendsACode(): void
+  public function testWithoutTheEmailMethodNoCodeIsSent(): void
   {
     self::assertTrue($this->provider->needsPreparation());
     $this->provider->prepareAuthentication(new \stdClass());
@@ -108,7 +108,16 @@ final class TwoFactorProviderTest extends TestCase
     $this->enableTotp();
     $this->provider->prepareAuthentication($this->user);
     self::assertSame([], $this->codes);
+  }
 
+  /**
+   * testTheEmailMethodSendsACode
+   *
+   * @return void
+   */
+  public function testTheEmailMethodSendsACode(): void
+  {
+    $this->enableTotp();
     $this->twoFactor->startEmail($this->user);
     $this->twoFactor->confirm($this->user, TwoFactorManager::METHOD_EMAIL, $this->codes[0]);
     $this->provider->prepareAuthentication($this->user);
