@@ -12,6 +12,29 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Added
 
+- Two-factor authentication, with scheb/2fa-bundle: an authenticator application (`totp`) or a code by email (`email`), one
+  method by user, enabled once its first code is confirmed. Active only with `SchebTwoFactorBundle` enabled and
+  `two_factor` in the firewall. See the README
+  - Configuration `austral_security.two_factor`: `methods`, `issuer`, `encryption_key`, `required_roles`,
+    `recovery_codes`, `email_code` (`lifetime`, `interval`), `attempts` (`limit`, `interval`)
+  - `TwoFactorManager` (`austral.security.two_factor`), provider `austral` of scheb/2fa-bundle (`TwoFactorProvider`),
+    recovery codes (`RecoveryCodeManager`)
+  - The secret of an application is encrypted (sodium) with `encryption_key`, without fallback on `kernel.secret`; the
+    codes by email and the recovery codes are saved as fingerprints; every code is used once
+  - 5 codes in 15 minutes by user, all his sessions together
+  - Trusted devices for 30 days (`scheb_two_factor.trusted_device.lifetime`), signed with a key made from
+    `kernel.secret` (`TrustedDeviceKeyPass`)
+  - Events `SecurityEvents::TWO_FACTOR_EMAIL_CODE_REQUESTED`, `TWO_FACTOR_ENABLED` and `TWO_FACTOR_DISABLED`
+  - Command `austral:security:two-factor`: shows the method of a user, `--reset` removes it
+  - Bridge with admin-bundle: action "Remove the two-factor authentication" on the page of another user, for a root user
+    (`AbstractUserAdmin::configureTwoFactorAction()`)
+- Columns `two_factor_method`, `two_factor_secret`, `two_factor_pending_secret`, `two_factor_enabled_at`,
+  `two_factor_recovery_codes`, `two_factor_email_code_hash`, `two_factor_email_code_expires_at`, `two_factor_attempts`,
+  `two_factor_attempts_started_at`, `two_factor_totp_step` and `two_factor_version` on the user
+- `TwoFactorManager::forgetTrustedDevices()` and, in the module `account`, the box "Forget my trusted devices" (not
+  checked by default, only for a user with a two-factor method)
+- Dependencies: ext-sodium, lcobucci/jwt, psr/log, scheb/2fa-bundle, scheb/2fa-backup-code,
+  scheb/2fa-trusted-device, spomky-labs/otphp, symfony/clock and symfony/event-dispatcher
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
   `password_reset.request_interval`
 - `PasswordResetManager` (`austral.security.password_reset`): reset link with a selector and a verifier (only
@@ -27,7 +50,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 - Module `account` of the bridge (`AccountAdmin`): the form of "my account" of admin-bundle (`/me`), with the
   user of the session; every query of the module is restricted to that user, whatever his roles; not in the
   navigation, no create, duplicate, delete nor toggle; fields: name, login, password (the current password
-  required only to change it), language and theme of the interface (`pages.names.account.*`)
+  required to change it), language and theme of the interface (`pages.names.account.*`)
 - `RootVoter`: a root user has all the rights
 - `UserChecker` (`austral.security.user_checker`): a disabled user cannot log in
 - `PasswordUpdater` (`austral.security.password_updater`) and `PasswordListener`: the plain password is hashed
@@ -42,6 +65,26 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Changed
 
+- **BREAKING** The user has the columns `two_factor_*`: a migration is needed, even without the two-factor authentication
+- **BREAKING** `UserInterface` extends `TrustedDeviceInterface` of scheb/2fa-bundle (`getTrustedTokenVersion()`) and has
+  `getTwoFactorMethod()`, `getTwoFactorSecret()`, `getTwoFactorPendingSecret()`, `getTwoFactorEnabledAt()` and
+  `getTwoFactorRecoveryCodes()`; the base `User` implements them
+- **BREAKING** `RootVoter` no longer grants `IS_AUTHENTICATED_*`, `IS_REMEMBERED`, `IS_IMPERSONATOR` and `PUBLIC_ACCESS` to a
+  root user: the voters of Symfony answer. It grants nothing between the password and the two-factor code
+- **BREAKING** My account (`AccountAdmin`): the current password is required to change the email, as for the password.
+  `AccountAdmin::validateCurrentPassword()` takes a third argument, `string $email` (the email before the form).
+  The rule is checked again on `AdminEvents::FORM_SAVE_BEFORE`: a subclass of `AccountAdmin` that overrides
+  `getEvents()` keeps the events of the parent
+- **BREAKING** Page of a user in the modules of the users and administrators: no email, username nor password on his own
+  page (they are changed in "my account"). Only a root user changes the email of a user with the method `email`. Both
+  rules are checked again before the save (`AbstractUserAdmin::checkLogin()`)
+- **BREAKING** `AbstractUserAdmin::requiredText()` and `AccountAdmin::requiredText()` take `array $constraints = []`: a
+  subclass that overrides one of them declares this argument
+- `AbstractUserAdmin::__construct()` takes two optional arguments, `$urls` (`AdminUrlGenerator`) and `$twoFactorEnabled`:
+  without them, the action that removes the two-factor authentication is not shown
+- The email of a user must be a valid address in the forms of the users, the administrators and "my account"
+- `User::isEqualTo()`: when the two-factor method of a user is enabled, replaced or removed, his other sessions are closed.
+  The sessions opened before the update are kept
 - Admin: `isActive` of a user and `interfaceTheme` of an administrator are `SwitcherField`s of form-bundle instead of `ChoiceField`s with `direction` `vertical` (removed from form-bundle): same choices, colors and rendering
 - **BREAKING** The protected helper methods are no longer static: `AbstractUserAdmin::alias()` and `requiredText()`; `AccountAdmin::requiredText()`. A subclass that overrides one of them declares it without `static`.
 - Form of the groups (`Bridge/Admin/GroupAdmin`): the roles created on the fly get the name of admin-bundle `RoleTree::name()` (`Security / Users - delete`)
@@ -89,7 +132,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   `Bridge\Admin`
 - The skeleton `security.yaml` (`Resources/config/squelette`): the firewall belongs to the application, the
   one of the back office is documented by admin-bundle
-- Dependencies: austral/tools-bundle, ramsey/uuid, ext-sodium, symfony/framework-bundle
+- Dependencies: austral/tools-bundle, ramsey/uuid, symfony/framework-bundle
 
 ## [3.1.1] - 2022-12-16
 

@@ -73,8 +73,12 @@ fields:
     entitled:                                   Clé
   enabled:
     entitled:                                   Activé
+  forgetTrustedDevices:
+    entitled:                                   Oublier mes appareils de confiance
 
 helpers:
+  currentPassword:                              Nécessaire pour changer l’email ou le mot de passe.
+  forgetTrustedDevices:                         Le code de double authentification sera redemandé sur tous vos appareils, à leur prochaine connexion.
   keyname:                                      Calculée à partir du nom si elle est vide.
 
 roles:

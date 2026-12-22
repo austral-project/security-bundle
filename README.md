@@ -75,6 +75,8 @@ austral_security:
     password_reset:
         lifetime:           3600  # seconds a reset link is valid (60 minimum)
         request_interval:   60    # seconds before a new link can be requested for the same user
+    two_factor:                   # see "Two-factor authentication"
+        encryption_key:     '%env(default::AUSTRAL_TWO_FACTOR_KEY)%'
 ```
 
 The login link has no configuration here: a firewall has it when it has `login_link` in `security.yaml` (lifetime
@@ -85,7 +87,10 @@ and number of uses set there), as for `remember_me`.
 ### Users, roles and groups
 
 A user has a type (`root`, `admin` or `user`, giving `ROLE_ROOT`, `ROLE_ADMIN_ACCESS` or `ROLE_USER_ACCESS`), its
-own roles and the roles of its groups. A root user has all the rights: the `RootVoter` grants every attribute.
+own roles and the roles of its groups. A root user has all the rights: the `RootVoter` grants him every role.
+Two exceptions: the attributes that tell how the user logged in (`IS_AUTHENTICATED_*`, `IS_REMEMBERED`,
+`IS_IMPERSONATOR`, `PUBLIC_ACCESS`) are left to the voters of Symfony, and a root user has no right between the
+password and the two-factor code.
 
 ```php
 $users = $container->get('austral.entity_manager.user');
@@ -143,6 +148,160 @@ $requester->request('austral_admin', $login, $request);
 // dispatches SecurityEvents::LOGIN_LINK_REQUESTED (LoginLinkRequestedEvent: user, URL, expiry)
 ```
 
+### Two-factor authentication
+
+After the password or the login link, the user gives a second code. He chooses one method, never both:
+
+- `totp`: the 6-digit code of an authenticator application (Google Authenticator, Bitwarden...);
+- `email`: a 6-digit code sent to his email.
+
+A method is enabled once its first code is confirmed; it then replaces the previous one. The user gets recovery codes:
+they are shown once and each one works once, in place of the code. A trusted device does not ask for the code for 30
+days. The login steps and the trusted devices are those of
+[scheb/2fa-bundle](https://github.com/scheb/2fa), installed with the bundle.
+
+Nothing changes until `SchebTwoFactorBundle` is enabled and the firewall has `two_factor`. The columns `two_factor_*` of
+the users are needed in every case (see [UPGRADE-4.0](UPGRADE-4.0.md)). For the back office, follow the steps of the
+README of admin-bundle, which has the pages.
+
+**1. Enable the bundle** in `config/bundles.php`:
+
+```php
+Scheb\TwoFactorBundle\SchebTwoFactorBundle::class => ['all' => true],
+```
+
+**2. Generate the key** that encrypts the secrets, and keep it out of the repository (`.env.local`, secrets of the
+server):
+
+```bash
+openssl rand -base64 32
+```
+
+```dotenv
+AUSTRAL_TWO_FACTOR_KEY=
+```
+
+**3. Configure**; only `encryption_key` has no usable default:
+
+```yaml
+# config/packages/austral_security.yaml
+austral_security:
+    two_factor:
+        methods:            [ totp, email ]   # methods a user can enable, one at a time
+        issuer:             Austral           # name of the account in the authenticator application
+        encryption_key:     '%env(default::AUSTRAL_TWO_FACTOR_KEY)%'   # 32 random bytes in base64
+        required_roles:     [ ]               # the users with one of these roles must enable a method
+        recovery_codes:     10                # number of recovery codes (1 to 50)
+        email_code:
+            lifetime:       600               # seconds a code sent by email is valid (60 minimum)
+            interval:       60                # seconds before a new code can be sent, less than the lifetime
+        attempts:
+            limit:          5                 # codes a user can give in the interval, all his sessions together
+            interval:       900               # seconds (60 minimum)
+```
+
+**4. Add `two_factor` to the firewall**. The one of admin-bundle:
+
+```yaml
+# config/packages/security.yaml
+security:
+    firewalls:
+        austral_admin:
+            # ...
+            two_factor:
+                auth_form_path:         austral_admin_security_two_factor
+                check_path:             austral_admin_security_two_factor_check
+                default_target_path:    austral_admin_index
+                enable_csrf:            true
+            remember_me:
+                # ...
+                signature_properties:   [ password, isActive, trustedTokenVersion ]
+    access_control:
+        # before the other rules of the admin
+        - { path: '^%austral_admin.path%/login/2fa', roles: IS_AUTHENTICATED_2FA_IN_PROGRESS }
+```
+
+`trustedTokenVersion` changes with the method: the "remember me" cookies made before stop working. The trusted devices
+are signed with a key made from `framework.secret` (`APP_SECRET`), which must be set. Change their duration with
+`scheb_two_factor.trusted_device.lifetime` (seconds). A new password keeps the trusted
+devices, unless the user checks "Forget my trusted devices" ("my account" and password reset pages of the back office).
+
+#### Codes by email
+
+The method `email` is offered only when a listener of `SecurityEvents::TWO_FACTOR_EMAIL_CODE_REQUESTED` sends the code.
+admin-bundle has one, with symfony/mailer and `austral_admin.mail.from`. For another application:
+
+```php
+#[AsEventListener(SecurityEvents::TWO_FACTOR_EMAIL_CODE_REQUESTED)]
+public function onTwoFactorEmailCodeRequested(TwoFactorEmailCodeRequestedEvent $event): void
+{
+    // $event->getUser(), $event->getCode(), $event->getExpiresAt()
+}
+```
+
+#### Required roles
+
+`required_roles: [ ROLE_ADMIN_ACCESS ]` makes a method mandatory for the users with this role, role hierarchy included
+(`ROLE_ROOT` too, with the hierarchy above). They cannot disable it. admin-bundle redirects those who have no method to
+"my account", where they enable one; on another firewall, the application does it with `isSetupRequired($user)`.
+
+A method removed from `methods` can no longer be enabled, but the users who have it keep it. Only a user with a required
+role must then choose another one.
+
+#### A user who lost his phone
+
+He logs in with a recovery code. Without recovery code, a root user removes his method from his page in the back office,
+or from the command line:
+
+```bash
+php bin/console austral:security:two-factor --email=jane@austral.dev           # method, date, codes left, required
+php bin/console austral:security:two-factor --email=jane@austral.dev --reset   # removes the method
+```
+
+`--reset` also removes the recovery codes and the trusted devices, and logs the user out. When a method is required, he
+enables one at his next login.
+
+#### Lost or changed key
+
+The key encrypts the secrets of the applications and makes the fingerprints of the recovery codes and of the codes by
+email. There is no fallback on `kernel.secret` and no re-encryption. When the key is missing, the users with a method
+cannot log in: the page says that the two-factor authentication is not available, and the reason is logged (`critical`).
+
+After a new key:
+
+- the users with an application can no longer log in, and their recovery codes are lost: run `--reset` for each of them,
+  then they enable a method again;
+- the users with the codes by email still log in; their recovery codes are lost, they create new ones.
+
+To rotate the key, warn the users, replace it, then run `--reset` for each user with an application, root included. Do
+it from a server where you can run the console.
+
+#### Service and events
+
+`austral.security.two_factor` is the `TwoFactorManager` (it exists only with `SchebTwoFactorBundle`):
+
+| Method | |
+|---|---|
+| `getMethods()` | methods a user can enable |
+| `isRequired($user)`, `isSetupRequired($user)` | a role needs a method; the user has none yet |
+| `startTotp($user)`, `getPendingTotp($user)` | `TotpSetup` (`secret`, `uri` of the QR code) of a new application |
+| `startEmail($user)`, `sendEmailCode($user)` | send a code; `false` when the last one was sent too recently |
+| `confirm($user, $method, $code)` | enables the method, returns the recovery codes |
+| `verify($user, $code)`, `useRecoveryCode($user, $code)` | check a code and use it up |
+| `regenerateRecoveryCodes($user)` | new recovery codes, the previous ones stop working |
+| `forgetTrustedDevices($user)` | asks for the code again on every device and closes the other sessions; save the user before |
+| `disable($user)`, `reset($user)` | by the user himself (refused when required); by an administrator |
+
+The manager does not ask for the password: check it before `startTotp()`, `startEmail()`, `regenerateRecoveryCodes()` and
+`disable()`. A code that is refused throws `InvalidTwoFactorCodeException` in `confirm()`; too many codes throw
+`TooManyTwoFactorAttemptsException`; a missing or wrong key throws `TwoFactorKeyException`.
+
+| Event (`SecurityEvents`) | Object | |
+|---|---|---|
+| `TWO_FACTOR_EMAIL_CODE_REQUESTED` (`austral.security.two_factor.email_code_requested`) | `TwoFactorEmailCodeRequestedEvent` | a code must be sent to the user |
+| `TWO_FACTOR_ENABLED` (`austral.security.two_factor.enabled`) | `TwoFactorEvent` | a method was enabled or replaced (`getMethod()`, `getPreviousMethod()`) |
+| `TWO_FACTOR_DISABLED` (`austral.security.two_factor.disabled`) | `TwoFactorEvent` | the method was removed, by the user or an administrator (`getMethod()` is null) |
+
 ### Back office (admin-bundle)
 
 With admin-bundle, the bridge `src/Bridge/Admin` adds the modules `security/admin-users`, `security/users`,
@@ -150,10 +309,13 @@ With admin-bundle, the bridge `src/Bridge/Admin` adds the modules `security/admi
 is loaded only when `AustralAdminBundle` is enabled; the login pages are in admin-bundle.
 
 - **My account** (module `account`, `AccountAdmin`): the form of the page "my account" of admin-bundle (`/me`), with
-  the user of the session: name, login, password (the current password required only to change it), language and theme of the
+  the user of the session: name, login, password (the current password required to change it), language and theme of the
   interface. Every query of the module is restricted to that user, whatever his roles; the module is not in the
   navigation and has no create, duplicate, delete nor toggle. Extend `AccountAdmin` and set it as the `class` of
   the module `account` to change the fields.
+  The current password is also required to change the email: the reset links, the login links and the two-factor codes
+  are sent to it. The check is done again before the save: a form sent without the field `currentPassword` (PATCH, e.g.
+  mcp-bundle) cannot change the email or the password (`AccessDeniedException`).
 
 - **Administrators** (types admin and root) and **users** (type user): list, filters, export CSV / JSON, the
   switch "enabled" in the list.
@@ -165,6 +327,11 @@ A user who is not root does not see the root users, does not give the type root,
 roles he has (the groups he cannot give stay on the account), and does not turn a role into another one; nobody
 disables or deletes his own account. The roles of the modules are those of 3.1 (`ROLE_SECURITY_ADMIN_USERS`,
 `ROLE_SECURITY_USERS_EDIT`...).
+
+On his own page in these modules, a user has no email, username nor password field: he changes them in "my account". Only
+a root user changes the email of a user who receives his two-factor codes by email. With
+`austral_admin.security.two_factor: true`, a root user has the action "Remove the two-factor authentication" on the page
+of another user who has a method.
 
 The application changes or disables the modules in `config/packages/austral_admin.yaml`:
 
@@ -187,6 +354,7 @@ austral_admin:
 | `austral.security.password_updater` | hashes the plain password of a user |
 | `austral.security.password_reset` | `PasswordResetManager` |
 | `austral.security.login_link` | `LoginLinkRequester` |
+| `austral.security.two_factor` | `TwoFactorManager`, only with `SchebTwoFactorBundle` |
 
 ## Documentation
 

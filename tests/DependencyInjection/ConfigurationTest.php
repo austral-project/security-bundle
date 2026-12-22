@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Tests\DependencyInjection;
 
 use Austral\SecurityBundle\DependencyInjection\Configuration;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
@@ -29,6 +30,15 @@ final class ConfigurationTest extends TestCase
         'group' => 'App\Entity\Austral\SecurityBundle\Group',
       ],
       'password_reset' => ['lifetime' => 3600, 'request_interval' => 60],
+      'two_factor' => [
+        'methods' => ['totp', 'email'],
+        'issuer' => 'Austral',
+        'encryption_key' => null,
+        'required_roles' => [],
+        'recovery_codes' => 10,
+        'email_code' => ['lifetime' => 600, 'interval' => 60],
+        'attempts' => ['limit' => 5, 'interval' => 900],
+      ],
     ], $this->process([]));
   }
 
@@ -46,6 +56,54 @@ final class ConfigurationTest extends TestCase
   {
     $this->expectException(InvalidConfigurationException::class);
     $this->process(['password_reset' => ['lifetime' => 59]]);
+  }
+
+  /**
+   * testTheListsOfTheTwoFactorAuthenticationAreReplaced
+   *
+   * @return void
+   */
+  public function testTheListsOfTheTwoFactorAuthenticationAreReplaced(): void
+  {
+    $config = new Processor()->processConfiguration(new Configuration(), [
+      ['two_factor' => ['methods' => ['totp', 'email'], 'required_roles' => ['ROLE_ROOT']]],
+      ['two_factor' => ['methods' => ['totp'], 'required_roles' => ['ROLE_ADMIN_ACCESS']]],
+    ]);
+
+    self::assertSame(['totp'], $config['two_factor']['methods']);
+    self::assertSame(['ROLE_ADMIN_ACCESS'], $config['two_factor']['required_roles']);
+  }
+
+  /**
+   * invalidTwoFactor
+   *
+   * @return iterable<string, array{array<string, mixed>}>
+   */
+  public static function invalidTwoFactor(): iterable
+  {
+    yield 'an unknown method' => [['methods' => ['sms']]];
+    yield 'no method' => [['methods' => []]];
+    yield 'an empty issuer' => [['issuer' => '']];
+    yield 'no recovery code' => [['recovery_codes' => 0]];
+    yield 'a code sent again after its lifetime' => [['email_code' => ['lifetime' => 60, 'interval' => 60]]];
+    yield 'a lifetime under a minute' => [['email_code' => ['lifetime' => 59, 'interval' => 0]]];
+    yield 'no attempt' => [['attempts' => ['limit' => 0]]];
+    yield 'an interval under a minute' => [['attempts' => ['interval' => 59]]];
+    yield 'an unknown key' => [['secret' => 'x']];
+  }
+
+  /**
+   * testAnInvalidTwoFactorAuthenticationIsRefused
+   *
+   * @param array<string, mixed> $config
+   *
+   * @return void
+   */
+  #[DataProvider('invalidTwoFactor')]
+  public function testAnInvalidTwoFactorAuthenticationIsRefused(array $config): void
+  {
+    $this->expectException(InvalidConfigurationException::class);
+    $this->process(['two_factor' => $config]);
   }
 
   /**

@@ -13,6 +13,14 @@ declare(strict_types=1);
 
 namespace Austral\SecurityBundle\Tests\Bridge\Admin;
 
+use Austral\AdminBundle\Module\ModuleFactory;
+use Austral\AdminBundle\Page\FormPage;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+
 /**
  * The module "account" (AccountAdmin), the form of "my account": its routes need its roles, every query is restricted
  * to the user of the session, whatever his roles, and the current password is needed only to change the password.
@@ -71,6 +79,101 @@ final class AccountModuleTest extends AdminWebTestCase
     $root = $this->findUser('root');
     self::assertSame('Jane', $root->getFirstname());
     self::assertSame($password, $root->getPassword(), 'The password is kept.');
+  }
+
+  /**
+   * loginChanges
+   *
+   * @return iterable<string, array{array<string, mixed>}>
+   */
+  public static function loginChanges(): iterable
+  {
+    $password = ['first' => 'NewSecret1', 'second' => 'NewSecret1'];
+
+    yield 'the email' => [['email' => 'other@austral.dev']];
+    yield 'the password' => [['plainPassword' => $password]];
+    yield 'an empty current password' => [['email' => 'other@austral.dev', 'plainPassword' => $password, 'currentPassword' => '']];
+  }
+
+  /**
+   * testAPartialFormDoesNotChangeTheLoginWithoutTheCurrentPassword
+   *
+   * @param array<string, mixed> $values
+   *
+   * @return void
+   */
+  #[DataProvider('loginChanges')]
+  public function testAPartialFormDoesNotChangeTheLoginWithoutTheCurrentPassword(array $values): void
+  {
+    $password = $this->findUser('root')->getPassword();
+    try
+    {
+      if (!$this->submitPartialForm($values))
+      {
+        self::assertArrayHasKey('currentPassword', $values, 'Only a field that is sent is validated.');
+      }
+      else
+      {
+        self::fail('The current password is needed.');
+      }
+    }
+    catch (AccessDeniedException $exception)
+    {
+      self::assertStringContainsString('current password', $exception->getMessage());
+    }
+
+    $this->doctrine()->clear();
+    $root = $this->findUser('root');
+    self::assertSame('root@austral.dev', $root->getEmail());
+    self::assertSame($password, $root->getPassword());
+  }
+
+  /**
+   * testAPartialFormSavesTheOtherFields
+   *
+   * @return void
+   */
+  public function testAPartialFormSavesTheOtherFields(): void
+  {
+    self::assertTrue($this->submitPartialForm(['firstname' => 'Jane']));
+    self::assertTrue($this->submitPartialForm(['email' => 'other@austral.dev', 'currentPassword' => 'secret']));
+
+    $this->doctrine()->clear();
+    $root = $this->findUser('root');
+    self::assertSame('Jane', $root->getFirstname());
+    self::assertSame('other@austral.dev', $root->getEmail(), 'With the current password.');
+  }
+
+  /**
+   * submitPartialForm
+   * The form of the account of root as mcp-bundle sends it: PATCH, with some of its fields only.
+   *
+   * @param array<string, mixed> $values
+   *
+   * @return bool False when the form is not valid: nothing is saved
+   */
+  private function submitPartialForm(array $values): bool
+  {
+    $root = $this->findUser('root');
+    $tokenStorage = static::getContainer()->get('security.token_storage');
+    self::assertInstanceOf(TokenStorageInterface::class, $tokenStorage);
+    $tokenStorage->setToken(new UsernamePasswordToken($root, 'austral_admin', $root->getRoles()));
+    $formPage = static::getContainer()->get(FormPage::class);
+    self::assertInstanceOf(FormPage::class, $formPage);
+    $factory = static::getContainer()->get(ModuleFactory::class);
+    self::assertInstanceOf(ModuleFactory::class, $factory);
+    $module = $factory->create('account');
+    $request = Request::create('/', 'PATCH');
+
+    $form = $formPage->createForm($module, $request, $root, false, ['method' => 'PATCH', 'csrf_protection' => false]);
+    $form->submit($values, false);
+    if (!$form->isValid())
+    {
+      return false;
+    }
+    $formPage->save($module, $request, $form, $root);
+
+    return true;
   }
 
   public function testTheCurrentPasswordIsNeededToChangeThePassword(): void

@@ -40,19 +40,29 @@ security:
         check_post_only:        true
         login_path:             austral_admin_security_login
         default_target_path:    austral_admin_index
+      # Two-factor authentication: enable Scheb\TwoFactorBundle\SchebTwoFactorBundle in config/bundles.php, set
+      # austral_security.two_factor.encryption_key and austral_admin.security.two_factor: true, then uncomment this
+      # block, the first rule of access_control and trustedTokenVersion in remember_me
+      # two_factor:
+      #   auth_form_path:       austral_admin_security_two_factor
+      #   check_path:           austral_admin_security_two_factor_check
+      #   default_target_path:  austral_admin_index
+      #   enable_csrf:          true
       login_throttling:
         max_attempts:           5
         interval:               '15 minutes'
       remember_me:
         secret:                 '%kernel.secret%'
         lifetime:               604800 # 1 week, only when "remember me" is checked
-        signature_properties:   [ password, isActive ]
+        signature_properties:   [ password, isActive ] # two-factor: [ password, isActive, trustedTokenVersion ]
       logout:
         path:                   austral_admin_security_logout
         target:                 austral_admin_security_login
 
   # Only the first matching rule is used
   access_control:
+    # Two-factor authentication, before the login: only between the password and the code
+    # - { path: '^%austral_admin.path%/login/2fa', roles: IS_AUTHENTICATED_2FA_IN_PROGRESS }
     - { path: '^%austral_admin.path%/(login|logout|password)', roles: PUBLIC_ACCESS }
     - { path: '^%austral_admin.path%/translation-([a-z]{2})\.js$', roles: PUBLIC_ACCESS }
     - { path: '^%austral_admin.path%', roles: ROLE_ADMIN_ACCESS }

@@ -35,6 +35,21 @@ final class SecurityEvents
    */
   public const string LOGIN_LINK_REQUESTED = 'austral.security.login_link.requested';
 
+  /**
+   * TwoFactorEmailCodeRequestedEvent: a two-factor code must be sent to the email of the user.
+   */
+  public const string TWO_FACTOR_EMAIL_CODE_REQUESTED = 'austral.security.two_factor.email_code_requested';
+
+  /**
+   * TwoFactorEvent: a user enabled the two-factor authentication or changed its method.
+   */
+  public const string TWO_FACTOR_ENABLED = 'austral.security.two_factor.enabled';
+
+  /**
+   * TwoFactorEvent: the two-factor authentication of a user was disabled, by himself or by an administrator.
+   */
+  public const string TWO_FACTOR_DISABLED = 'austral.security.two_factor.disabled';
+
   private function __construct()
   {
   }

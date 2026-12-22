@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle;
 
 use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
+use Austral\SecurityBundle\DependencyInjection\Compiler\TrustedDeviceKeyPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
 
@@ -33,6 +34,7 @@ class AustralSecurityBundle extends Bundle
   {
     parent::build($container);
     $container->addCompilerPass(new LoginLinkHandlerPass());
+    $container->addCompilerPass(new TrustedDeviceKeyPass());
   }
 
   /**

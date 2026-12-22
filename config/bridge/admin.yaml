@@ -8,6 +8,8 @@ services:
       $groupClass: '%austral.entity.group.class%'
       $roleClass: '%austral.entity.role.class%'
       $languages: '%austral_admin.languages.interface%'
+      $urls: '@Austral\AdminBundle\Routing\AdminUrlGenerator'
+      $twoFactorEnabled: '%austral_admin.security.two_factor%'
     tags:
       - { name: austral.admin }
 
@@ -18,6 +20,8 @@ services:
       $groupClass: '%austral.entity.group.class%'
       $roleClass: '%austral.entity.role.class%'
       $languages: '%austral_admin.languages.interface%'
+      $urls: '@Austral\AdminBundle\Routing\AdminUrlGenerator'
+      $twoFactorEnabled: '%austral_admin.security.two_factor%'
     tags:
       - { name: austral.admin }
 
@@ -26,6 +30,7 @@ services:
     arguments:
       $tokenStorage: '@security.token_storage'
       $languages: '%austral_admin.languages.interface%'
+      $twoFactor: '@?Austral\SecurityBundle\TwoFactor\TwoFactorManager'
     tags:
       - { name: austral.admin }
 

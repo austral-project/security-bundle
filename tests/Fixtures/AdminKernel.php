@@ -32,6 +32,7 @@ use Austral\ToolsBundle\AustralToolsBundle;
 use Composer\InstalledVersions;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Psr\Log\LogLevel;
+use Scheb\TwoFactorBundle\SchebTwoFactorBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -45,7 +46,8 @@ use Symfony\UX\TwigComponent\TwigComponentBundle;
 
 /**
  * Application of the functional tests of the bridge with admin-bundle: the admin on SQLite, with the modules of
- * security-bundle only.
+ * security-bundle only. With "security.two_factor" in the configuration of austral_admin, SchebTwoFactorBundle and the
+ * firewall of the two-factor authentication.
  */
 final class AdminKernel extends Kernel
 {
@@ -63,6 +65,10 @@ final class AdminKernel extends Kernel
   {
     yield new FrameworkBundle();
     yield new SecurityBundle();
+    if ($this->isTwoFactorEnabled())
+    {
+      yield new SchebTwoFactorBundle();
+    }
     yield new TwigBundle();
     yield new TwigComponentBundle();
     yield new DoctrineBundle();
@@ -99,6 +105,16 @@ final class AdminKernel extends Kernel
     return \dirname($this->getCacheDir()).'/test.sqlite';
   }
 
+  /**
+   * isTwoFactorEnabled
+   *
+   * @return bool
+   */
+  private function isTwoFactorEnabled(): bool
+  {
+    return true === ($this->adminConfig['security']['two_factor'] ?? false);
+  }
+
   protected function configureContainer(ContainerBuilder $container, LoaderInterface $loader): void
   {
     $loader->load(function (ContainerBuilder $container): void {
@@ -131,6 +147,7 @@ final class AdminKernel extends Kernel
       ]);
       $container->loadFromExtension('austral_security', [
         'entities' => ['user' => User::class, 'role' => Role::class, 'group' => Group::class],
+        'two_factor' => ['encryption_key' => SecurityKit::ENCRYPTION_KEY],
       ]);
       $container->loadFromExtension('security', [
         'role_hierarchy' => ['ROLE_ROOT' => ['ROLE_ADMIN_ACCESS', 'ROLE_USER_ACCESS']],
@@ -149,7 +166,12 @@ final class AdminKernel extends Kernel
               'enable_csrf' => true,
             ],
             'logout' => ['path' => 'austral_admin_security_logout', 'target' => 'austral_admin_security_login'],
-          ],
+          ] + ($this->isTwoFactorEnabled() ? ['two_factor' => [
+            'auth_form_path' => 'austral_admin_security_two_factor',
+            'check_path' => 'austral_admin_security_two_factor_check',
+            'default_target_path' => 'austral_admin_index',
+            'enable_csrf' => true,
+          ]] : []),
         ],
         'access_control' => [
           ['path' => '^%austral_admin.path%/(login|logout|password)', 'roles' => 'PUBLIC_ACCESS'],

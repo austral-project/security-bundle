@@ -15,6 +15,7 @@ namespace Austral\SecurityBundle\Entity\Interfaces;
 
 use Austral\Contracts\File\FileInterface;
 use Doctrine\Common\Collections\Collection;
+use Scheb\TwoFactorBundle\Model\TrustedDeviceInterface;
 use Symfony\Component\Security\Core\User\EquatableInterface;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface as SymfonyUserInterface;
@@ -26,7 +27,7 @@ use Symfony\Component\Security\Core\User\UserInterface as SymfonyUserInterface;
  *
  * @extends FileInterface<object>
  */
-interface UserInterface extends SymfonyUserInterface, PasswordAuthenticatedUserInterface, EquatableInterface, FileInterface
+interface UserInterface extends SymfonyUserInterface, PasswordAuthenticatedUserInterface, EquatableInterface, FileInterface, TrustedDeviceInterface
 {
   public const string USER_TYPE_ROOT = 'root';
   public const string USER_TYPE_ADMIN = 'admin';
@@ -122,4 +123,40 @@ interface UserInterface extends SymfonyUserInterface, PasswordAuthenticatedUserI
   public function setPasswordReset(string $selector, string $hash, \DateTimeImmutable $expiresAt): self;
 
   public function clearPasswordReset(): self;
+
+  /**
+   * getTwoFactorMethod
+   * The two-factor columns are written by TwoFactorStorage only: no setter here.
+   *
+   * @return string|null A method of TwoFactorManager, null when the two-factor authentication is disabled
+   */
+  public function getTwoFactorMethod(): ?string;
+
+  /**
+   * getTwoFactorSecret
+   *
+   * @return string|null Encrypted (TwoFactorCipher)
+   */
+  public function getTwoFactorSecret(): ?string;
+
+  /**
+   * getTwoFactorPendingSecret
+   *
+   * @return string|null Encrypted (TwoFactorCipher), before its first code is confirmed
+   */
+  public function getTwoFactorPendingSecret(): ?string;
+
+  /**
+   * getTwoFactorEnabledAt
+   *
+   * @return \DateTimeImmutable|null
+   */
+  public function getTwoFactorEnabledAt(): ?\DateTimeImmutable;
+
+  /**
+   * getTwoFactorRecoveryCodes
+   *
+   * @return list<string> Fingerprints of the codes left
+   */
+  public function getTwoFactorRecoveryCodes(): array;
 }

@@ -17,6 +17,9 @@ use Austral\AdminBundle\DependencyInjection\AdminModulesPrepender;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\Security\RecoveryCodeManager;
+use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
+use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\Extension;
@@ -31,7 +34,13 @@ use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
 class AustralSecurityExtension extends Extension implements PrependExtensionInterface
 {
   /**
-   * The interfaces of the associations are resolved to the classes of the application.
+   * Seconds a trusted device does not ask for a code (30 days), changed with scheb_two_factor.trusted_device.lifetime.
+   */
+  private const int TRUSTED_DEVICE_LIFETIME = 2592000;
+
+  /**
+   * The interfaces of the associations are resolved to the classes of the application; the recovery codes and the
+   * trusted devices of scheb/2fa-bundle are enabled (the application can change them in scheb_two_factor).
    *
    * @param ContainerBuilder $container
    *
@@ -43,6 +52,13 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
     if (class_exists(AdminModulesPrepender::class))
     {
       AdminModulesPrepender::prepend($container, __DIR__.'/../Bridge/Admin/austral_admin.yaml');
+    }
+    if ($container->hasExtension('scheb_two_factor'))
+    {
+      $container->prependExtensionConfig('scheb_two_factor', [
+        'backup_codes' => ['enabled' => true, 'manager' => RecoveryCodeManager::class],
+        'trusted_device' => ['enabled' => true, 'lifetime' => self::TRUSTED_DEVICE_LIFETIME],
+      ]);
     }
     if (!$container->hasExtension('doctrine'))
     {
@@ -78,6 +94,20 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
     $loader = new YamlFileLoader($container, new FileLocator(\dirname(__DIR__, 2).'/config'));
     $loader->load('services.yaml');
     $loader->load('austral_entity_file.yaml');
+    if ($this->isBundleEnabled($container, 'SchebTwoFactorBundle'))
+    {
+      $loader->load('two_factor.yaml');
+      $container->getDefinition(TwoFactorCipher::class)->setArgument('$encryptionKey', $config['two_factor']['encryption_key']);
+      $container->getDefinition(TwoFactorManager::class)
+        ->setArgument('$methods', array_values(array_unique($config['two_factor']['methods'])))
+        ->setArgument('$issuer', $config['two_factor']['issuer'])
+        ->setArgument('$requiredRoles', array_values(array_unique($config['two_factor']['required_roles'])))
+        ->setArgument('$recoveryCodes', $config['two_factor']['recovery_codes'])
+        ->setArgument('$emailCodeLifetime', $config['two_factor']['email_code']['lifetime'])
+        ->setArgument('$emailCodeInterval', $config['two_factor']['email_code']['interval'])
+        ->setArgument('$attemptsLimit', $config['two_factor']['attempts']['limit'])
+        ->setArgument('$attemptsInterval', $config['two_factor']['attempts']['interval']);
+    }
     if ($this->isBundleEnabled($container, 'AustralAdminBundle'))
     {
       $loader->load('bridge/admin.yaml');

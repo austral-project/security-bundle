@@ -19,6 +19,7 @@ use Austral\SecurityBundle\Bridge\Admin\AdminUserAdmin;
 use Austral\SecurityBundle\Bridge\Admin\GroupAdmin;
 use Austral\SecurityBundle\Bridge\Admin\RoleAdmin;
 use Austral\SecurityBundle\Bridge\Admin\UserAdmin;
+use Austral\SecurityBundle\Command\TwoFactorCommand;
 use Austral\SecurityBundle\Command\UserCommand;
 use Austral\SecurityBundle\DependencyInjection\AustralSecurityExtension;
 use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
@@ -32,6 +33,8 @@ use Austral\SecurityBundle\Listener\PasswordListener;
 use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Austral\SecurityBundle\Password\PasswordResetManager;
 use Austral\SecurityBundle\Password\PasswordUpdater;
+use Austral\SecurityBundle\Security\RecoveryCodeManager;
+use Austral\SecurityBundle\Security\TwoFactorProvider;
 use Austral\SecurityBundle\Security\UserChecker;
 use Austral\SecurityBundle\Security\UserProvider;
 use Austral\SecurityBundle\Security\Voter\RootVoter;
@@ -41,9 +44,16 @@ use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\FakeLoginLinkHandler;
 use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
+use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
+use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
+use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
 use PHPUnit\Framework\TestCase;
+use Scheb\TwoFactorBundle\DependencyInjection\SchebTwoFactorExtension;
+use Scheb\TwoFactorBundle\SchebTwoFactorBundle;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\Security\Core\Role\RoleHierarchy;
 
 final class AustralSecurityExtensionTest extends TestCase
 {
@@ -168,6 +178,91 @@ final class AustralSecurityExtensionTest extends TestCase
     $modules = $container->getExtensionConfig('austral_admin')[0]['modules'] ?? [];
     self::assertSame(['admin-user', 'user', 'group', 'role'], array_keys($modules['security']['children'] ?? []));
     self::assertSame(UserAdmin::class, $modules['security']['children']['user']['class'] ?? null);
+  }
+
+  /**
+   * testNoTwoFactorServiceWithoutSchebTwoFactorBundle
+   *
+   * @return void
+   */
+  public function testNoTwoFactorServiceWithoutSchebTwoFactorBundle(): void
+  {
+    $container = $this->load();
+    foreach ([TwoFactorManager::class, TwoFactorStorage::class, TwoFactorCipher::class, TwoFactorProvider::class, RecoveryCodeManager::class, TwoFactorCommand::class] as $id)
+    {
+      self::assertFalse($container->hasDefinition($id), $id);
+    }
+    self::assertFalse($container->hasAlias('austral.security.two_factor'));
+    self::assertTrue($container->hasDefinition(RootVoter::class));
+  }
+
+  /**
+   * testTheTwoFactorServicesWithSchebTwoFactorBundle
+   *
+   * @return void
+   */
+  public function testTheTwoFactorServicesWithSchebTwoFactorBundle(): void
+  {
+    $kit = new SecurityKit();
+    $container = $this->load(['two_factor' => [
+      'methods' => ['totp'],
+      'issuer' => 'My site',
+      'encryption_key' => SecurityKit::ENCRYPTION_KEY,
+      'required_roles' => [UserInterface::ROLE_USER_ACCESS],
+      'recovery_codes' => 3,
+      'email_code' => ['lifetime' => 300, 'interval' => 30],
+      'attempts' => ['limit' => 1, 'interval' => 60],
+    ]], ['SchebTwoFactorBundle' => SchebTwoFactorBundle::class]);
+
+    self::assertSame([['alias' => 'austral']], $container->getDefinition(TwoFactorProvider::class)->getTag('scheb_two_factor.provider'));
+    self::assertSame([['command' => TwoFactorCommand::NAME]], $container->getDefinition(TwoFactorCommand::class)->getTag('console.command'));
+    $definition = $container->getDefinition(TwoFactorManager::class);
+    self::assertSame([300, 30, 1, 60], [$definition->getArgument('$emailCodeLifetime'), $definition->getArgument('$emailCodeInterval'), $definition->getArgument('$attemptsLimit'), $definition->getArgument('$attemptsInterval')]);
+    foreach ([TwoFactorManager::class, TwoFactorStorage::class, TwoFactorCipher::class, TwoFactorProvider::class, RecoveryCodeManager::class, TwoFactorCommand::class] as $id)
+    {
+      $service = $container->getDefinition($id);
+      self::assertFalse($service->isAutowired() || $service->isAutoconfigured() || $service->isPublic(), $id);
+    }
+
+    foreach (['security.role_hierarchy', 'clock', 'scheb_two_factor.security.form_renderer'] as $id)
+    {
+      $container->setDefinition($id, new Definition()->setSynthetic(true)->setPublic(true));
+    }
+    $clock = new MockClock('2026-12-22 10:00:00');
+    $container->compile();
+    $container->set('doctrine.orm.entity_manager', $kit->doctrine);
+    $container->set('event_dispatcher', $kit->dispatcher);
+    $container->set('security.role_hierarchy', new RoleHierarchy([]));
+    $container->set('clock', $clock);
+    $twoFactor = $container->get('austral.security.two_factor');
+    self::assertInstanceOf(TwoFactorManager::class, $twoFactor);
+
+    $user = $kit->user();
+    self::assertSame(['totp'], $twoFactor->getMethods());
+    self::assertTrue($twoFactor->isSetupRequired($user));
+    $setup = $twoFactor->startTotp($user);
+    self::assertStringContainsString('issuer=My%20site', $setup->uri);
+    self::assertCount(3, $twoFactor->confirm($user, TwoFactorManager::METHOD_TOTP, $kit->totp($setup->secret, $clock)));
+  }
+
+  /**
+   * testTheRecoveryCodesAndTheTrustedDevicesArePrepended
+   *
+   * @return void
+   */
+  public function testTheRecoveryCodesAndTheTrustedDevicesArePrepended(): void
+  {
+    $container = new ContainerBuilder();
+    new AustralSecurityExtension()->prepend($container);
+    self::assertSame([], $container->getExtensionConfig('scheb_two_factor'), 'Nothing without SchebTwoFactorBundle.');
+
+    $container->registerExtension(new SchebTwoFactorExtension());
+    $container->prependExtensionConfig('scheb_two_factor', ['trusted_device' => ['lifetime' => 86400]]);
+    new AustralSecurityExtension()->prepend($container);
+    self::assertSame([
+      ['backup_codes' => ['enabled' => true, 'manager' => RecoveryCodeManager::class], 'trusted_device' => ['enabled' => true, 'lifetime' => 2592000]],
+      ['trusted_device' => ['lifetime' => 86400]],
+    ], $container->getExtensionConfig('scheb_two_factor'), 'Before the configuration of the application, that wins.');
   }
 
   /**

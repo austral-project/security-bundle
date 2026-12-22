@@ -25,6 +25,9 @@ use Austral\SecurityBundle\Password\PasswordUpdater;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
+use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
+use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
+use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\Configuration;
@@ -34,15 +37,23 @@ use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\Tools\ResolveTargetEntityListener;
 use Doctrine\ORM\Tools\SchemaTool;
+use OTPHP\TOTP;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactory;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasher;
+use Symfony\Component\Security\Core\Role\RoleHierarchy;
 
 /**
  * The services of the bundle on an in-memory SQLite database, as the container wires them.
  */
 final class SecurityKit
 {
+  /**
+   * 32 bytes in base64, for the tests only.
+   */
+  public const string ENCRYPTION_KEY = 'a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=';
+
   public readonly EntityManagerInterface $doctrine;
   public readonly EventDispatcher $dispatcher;
   public readonly UserPasswordHasher $hasher;
@@ -111,6 +122,43 @@ final class SecurityKit
     $this->groups->update($entity);
 
     return $entity;
+  }
+
+  /**
+   * twoFactor
+   * The two-factor authentication of the users of the kit.
+   *
+   * @param ClockInterface       $clock
+   * @param array<string, mixed> $options Other arguments of TwoFactorManager, by name
+   * @param string|null          $key
+   *
+   * @return TwoFactorManager
+   */
+  public function twoFactor(ClockInterface $clock, array $options = [], ?string $key = self::ENCRYPTION_KEY): TwoFactorManager
+  {
+    $roleHierarchy = new RoleHierarchy([UserInterface::ROLE_ROOT => [UserInterface::ROLE_ADMIN_ACCESS, UserInterface::ROLE_USER_ACCESS]]);
+
+    return new TwoFactorManager(new TwoFactorStorage($this->users), new TwoFactorCipher($key), $this->dispatcher, $roleHierarchy, $clock, ...$options);
+  }
+
+  /**
+   * totp
+   * The code an authenticator application shows.
+   *
+   * @param string         $secret
+   * @param ClockInterface $clock
+   * @param int            $offset Seconds
+   *
+   * @return string
+   */
+  public function totp(string $secret, ClockInterface $clock, int $offset = 0): string
+  {
+    if ('' === $secret)
+    {
+      throw new \InvalidArgumentException('The secret is empty.');
+    }
+
+    return TOTP::createFromSecret($secret, $clock)->at(max(0, $clock->now()->getTimestamp() + $offset));
   }
 
   /**

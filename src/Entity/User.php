@@ -35,7 +35,8 @@ use Symfony\Component\Uid\Uuid;
  * Mapped superclass of the user of the application (App\Entity\Austral\SecurityBundle\User).
  *
  * In the session, the user keeps only its id, its identifiers, its type, its status and a fingerprint of
- * its password: isEqualTo() logs the user out when its password changes or when it is disabled.
+ * its password: isEqualTo() logs the user out when its password or its two-factor method changes, or when it is
+ * disabled. Only the version of the two-factor columns is in the session; only TwoFactorStorage writes them.
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  *
@@ -169,6 +170,84 @@ abstract class User extends Entity implements UserInterface, CropperInterface
   protected ?\DateTimeImmutable $passwordResetExpiresAt = null;
 
   /**
+   * @var string|null
+   */
+  #[ORM\Column(name: 'two_factor_method', type: Types::STRING, length: 16, nullable: true)]
+  protected ?string $twoFactorMethod = null;
+
+  /**
+   * Encrypted key of the authenticator application.
+   *
+   * @var string|null
+   */
+  #[ORM\Column(name: 'two_factor_secret', type: Types::STRING, length: 255, nullable: true)]
+  protected ?string $twoFactorSecret = null;
+
+  /**
+   * Encrypted key of an application not confirmed yet.
+   *
+   * @var string|null
+   */
+  #[ORM\Column(name: 'two_factor_pending_secret', type: Types::STRING, length: 255, nullable: true)]
+  protected ?string $twoFactorPendingSecret = null;
+
+  /**
+   * @var \DateTimeImmutable|null
+   */
+  #[ORM\Column(name: 'two_factor_enabled_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
+  protected ?\DateTimeImmutable $twoFactorEnabledAt = null;
+
+  /**
+   * Fingerprints of the recovery codes left.
+   *
+   * @var list<string>|null
+   */
+  #[ORM\Column(name: 'two_factor_recovery_codes', type: Types::JSON, nullable: true)]
+  protected ?array $twoFactorRecoveryCodes = null;
+
+  /**
+   * @var string|null
+   */
+  #[ORM\Column(name: 'two_factor_email_code_hash', type: Types::STRING, length: 64, nullable: true)]
+  protected ?string $twoFactorEmailCodeHash = null;
+
+  /**
+   * @var \DateTimeImmutable|null
+   */
+  #[ORM\Column(name: 'two_factor_email_code_expires_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
+  protected ?\DateTimeImmutable $twoFactorEmailCodeExpiresAt = null;
+
+  /**
+   * Codes given since twoFactorAttemptsStartedAt.
+   *
+   * @var int
+   */
+  #[ORM\Column(name: 'two_factor_attempts', type: Types::INTEGER, options: ['default' => 0])]
+  protected int $twoFactorAttempts = 0;
+
+  /**
+   * @var \DateTimeImmutable|null
+   */
+  #[ORM\Column(name: 'two_factor_attempts_started_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
+  protected ?\DateTimeImmutable $twoFactorAttemptsStartedAt = null;
+
+  /**
+   * Time step of the last code of the application used: a code is used once.
+   *
+   * @var int|null
+   */
+  #[ORM\Column(name: 'two_factor_totp_step', type: Types::INTEGER, nullable: true)]
+  protected ?int $twoFactorTotpStep = null;
+
+  /**
+   * Changes with the method: trusted devices, sessions and "remember me" cookies.
+   *
+   * @var int
+   */
+  #[ORM\Column(name: 'two_factor_version', type: Types::INTEGER, options: ['default' => 0])]
+  protected int $twoFactorVersion = 0;
+
+  /**
    * Fingerprint of the password of a user read from the session (the hash itself is not stored there).
    */
   private ?string $passwordFingerprint = null;
@@ -227,6 +306,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
       'typeUser' => $this->typeUser,
       'isActive' => $this->isActive,
       'passwordFingerprint' => $this->fingerprint($this->password),
+      'twoFactorVersion' => $this->twoFactorVersion,
     ];
   }
 
@@ -243,12 +323,14 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     $this->typeUser = isset($data['typeUser']) ? (string) $data['typeUser'] : null;
     $this->isActive = (bool) ($data['isActive'] ?? false);
     $this->passwordFingerprint = isset($data['passwordFingerprint']) ? (string) $data['passwordFingerprint'] : null;
+    // Not in the sessions opened before this column: 0, the version of a user who never enabled a method
+    $this->twoFactorVersion = (int) ($data['twoFactorVersion'] ?? 0);
     $this->securityRoles = new ArrayCollection();
     $this->groups = new ArrayCollection();
   }
 
   /**
-   * Same user, same identifier, same password and still active: otherwise the user is logged out.
+   * Same user, same identifier, same password, same two-factor version and still active: otherwise the user is logged out.
    *
    * @param SymfonyUserInterface $user The user reloaded from the database
    *
@@ -264,6 +346,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     return $user->getId() === $this->id
       && $user->getUserIdentifier() === $this->getUserIdentifier()
       && $user->getIsActive()
+      && $user->getTrustedTokenVersion() === $this->twoFactorVersion
       && hash_equals($this->passwordFingerprint ?? $this->fingerprint($this->password), $this->fingerprint($user->getPassword()));
   }
 
@@ -592,5 +675,57 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     $this->passwordResetExpiresAt = null;
 
     return $this;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getTwoFactorMethod(): ?string
+  {
+    return $this->twoFactorMethod;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getTwoFactorSecret(): ?string
+  {
+    return $this->twoFactorSecret;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getTwoFactorPendingSecret(): ?string
+  {
+    return $this->twoFactorPendingSecret;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getTwoFactorEnabledAt(): ?\DateTimeImmutable
+  {
+    return $this->twoFactorEnabledAt;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getTwoFactorRecoveryCodes(): array
+  {
+    return $this->twoFactorRecoveryCodes ?? [];
+  }
+
+  /**
+   * getTrustedTokenVersion
+   * Changes with the two-factor method: the trusted devices, the other sessions and the "remember me" cookies
+   * (remember_me.signature_properties of the firewall) of the user stop working.
+   *
+   * @return int
+   */
+  public function getTrustedTokenVersion(): int
+  {
+    return $this->twoFactorVersion;
   }
 }

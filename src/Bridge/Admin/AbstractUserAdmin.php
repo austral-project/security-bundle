@@ -21,6 +21,9 @@ use Austral\AdminBundle\Event\ListAdminEvent;
 use Austral\AdminBundle\Event\ObjectAdminEvent;
 use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\AdminBundle\Page\EntityQuery;
+use Austral\AdminBundle\Page\FormAction;
+use Austral\AdminBundle\Routing\AdminRouteLoader;
+use Austral\AdminBundle\Routing\AdminUrlGenerator;
 use Austral\FilterBundle\Filter\BooleanFilter;
 use Austral\FilterBundle\Filter\SearchFilter;
 use Austral\FormBundle\Field\EntityField;
@@ -33,12 +36,15 @@ use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\PersistentCollection;
 use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Validator\Constraint;
+use Symfony\Component\Validator\Constraints\Email;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Constraints\Regex;
 
@@ -46,7 +52,8 @@ use Symfony\Component\Validator\Constraints\Regex;
  * Austral Abstract User Admin.
  *
  * Common part of the users and the administrators. A user who is not root does not see, change or give the type
- * root, and gives only the groups whose roles he has; nobody deletes or disables his own account here.
+ * root, and gives only the groups whose roles he has; nobody deletes or disables his own account here,
+ * nor changes his own login and password ("my account").
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
@@ -58,6 +65,8 @@ abstract class AbstractUserAdmin extends Admin
    * @param class-string<GroupInterface>  $groupClass
    * @param class-string<RoleInterface>   $roleClass
    * @param list<string>                  $languages            Languages of the interface
+   * @param AdminUrlGenerator|null        $urls
+   * @param bool                          $twoFactorEnabled     austral_admin.security.two_factor
    */
   public function __construct(
     protected readonly TokenStorageInterface $tokenStorage,
@@ -65,6 +74,8 @@ abstract class AbstractUserAdmin extends Admin
     protected readonly string $groupClass,
     protected readonly string $roleClass,
     protected readonly array $languages = ['en', 'fr'],
+    protected readonly ?AdminUrlGenerator $urls = null,
+    protected readonly bool $twoFactorEnabled = false,
   ) {
   }
 
@@ -186,16 +197,22 @@ abstract class AbstractUserAdmin extends Admin
     {
       $constraints[] = new NotBlank(message: 'errors.plainPassword.blank');
     }
-    $mapper->addFieldset('password', 'fieldset.connexionInformation')
-      ->addGroup('login')
-        ->add(TextField::create('username', $this->requiredText()))
-        ->add(TextField::create('email', $this->requiredText()))
-      ->end()
-      ->add(PasswordField::create('plainPassword', [
-        'auto_constraints' => false,
-        'required' => $event->isCreate(),
-        'constraints' => $constraints,
-      ]));
+    // His own login and password are changed in "my account", which asks for the current password
+    if (!$self)
+    {
+      $email = $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5)]);
+      $email['form_options']['disabled'] = !$this->canChangeEmail($user);
+      $mapper->addFieldset('password', 'fieldset.connexionInformation')
+        ->addGroup('login')
+          ->add(TextField::create('username', $this->requiredText()))
+          ->add(TextField::create('email', $email))
+        ->end()
+        ->add(PasswordField::create('plainPassword', [
+          'auto_constraints' => false,
+          'required' => $event->isCreate(),
+          'constraints' => $constraints,
+        ]));
+    }
 
     $permissions = $mapper->addFieldset('permissions', 'fieldset.permissions');
     $permissions->add(EntityField::create('securityRoles', $this->roleClass, [
@@ -218,6 +235,31 @@ abstract class AbstractUserAdmin extends Admin
     ]));
 
     $this->configureTypeFields($event);
+    $this->configureTwoFactorAction($event, $user);
+  }
+
+  /**
+   * configureTwoFactorAction
+   * A root user removes the two-factor authentication of a user who lost his phone and his recovery codes.
+   *
+   * @param FormAdminEvent $event
+   * @param UserInterface  $user
+   *
+   * @return void
+   */
+  protected function configureTwoFactorAction(FormAdminEvent $event, UserInterface $user): void
+  {
+    if (null === $this->urls || !$this->twoFactorEnabled || null === $user->getTwoFactorMethod())
+    {
+      return;
+    }
+    $event->getMapper()->addAction(new FormAction('two-factor-reset', [
+      'url' => $this->urls->route(AdminRouteLoader::ROUTE_TWO_FACTOR_RESET, ['id' => $user->getId()]),
+      'method' => FormAction::METHOD_POST,
+      'label' => 'two_factor.reset.action',
+      'granted' => $this->isRoot() && $user->getId() !== $this->currentUser()?->getId(),
+      'attr' => ['data-confirm' => 'two_factor.reset.confirm', 'data-confirm-text' => 'two_factor.reset.confirm_text', 'data-confirm-color' => 'tertiary'],
+    ]));
   }
 
   /**
@@ -243,6 +285,7 @@ abstract class AbstractUserAdmin extends Admin
     {
       return;
     }
+    $this->checkLogin($event, $user);
     if ($event->isCreate() || !$this->isTypeAllowed($user->getTypeUser()))
     {
       $user->setTypeUser($this->isTypeAllowed($user->getTypeUser()) ? $user->getTypeUser() : $this->defaultType());
@@ -268,6 +311,50 @@ abstract class AbstractUserAdmin extends Admin
         throw new AccessDeniedException(\sprintf('The group "%s" has roles you do not have.', $group->getKeyname()));
       }
     }
+  }
+
+  /**
+   * checkLogin
+   * The fields left out or disabled by configureFormMapper(), checked again before the save: a listener or an Admin class
+   * of the application can add them back.
+   *
+   * @param FormAdminEvent $event
+   * @param UserInterface  $user
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when the user changes his own login here, or the email of a user who receives his
+   *                               two-factor codes by email without being root
+   */
+  protected function checkLogin(FormAdminEvent $event, UserInterface $user): void
+  {
+    if ($event->isCreate())
+    {
+      return;
+    }
+    $original = $event->getModule()->getEntityManager()->getDoctrineEntityManager()->getUnitOfWork()->getOriginalEntityData($user);
+    $emailChanged = ($original['email'] ?? null) !== $user->getEmail();
+    if ($user->getId() === $this->currentUser()?->getId()
+      && ($emailChanged || ($original['username'] ?? null) !== $user->getUsername() || !\in_array($user->getPlainPassword(), [null, ''], true)))
+    {
+      throw new AccessDeniedException('You change your own login and password in "my account".');
+    }
+    if ($emailChanged && !$this->canChangeEmail($user))
+    {
+      throw new AccessDeniedException('Only a root user changes the email that receives the two-factor codes of a user.');
+    }
+  }
+
+  /**
+   * canChangeEmail
+   *
+   * @param UserInterface $user
+   *
+   * @return bool
+   */
+  protected function canChangeEmail(UserInterface $user): bool
+  {
+    return TwoFactorManager::METHOD_EMAIL !== $user->getTwoFactorMethod() || $this->isRoot();
   }
 
   /**
@@ -368,10 +455,12 @@ abstract class AbstractUserAdmin extends Admin
   /**
    * Options of a required text: never null (empty_data) and not blank.
    *
+   * @param list<Constraint> $constraints With NotBlank
+   *
    * @return array<string, mixed>
    */
-  protected function requiredText(): array
+  protected function requiredText(array $constraints = []): array
   {
-    return ['required' => true, 'constraints' => [new NotBlank()], 'form_options' => ['empty_data' => '']];
+    return ['required' => true, 'constraints' => [new NotBlank(), ...$constraints], 'form_options' => ['empty_data' => '']];
   }
 }

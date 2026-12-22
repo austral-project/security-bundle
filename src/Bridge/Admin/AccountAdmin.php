@@ -14,19 +14,25 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Bridge\Admin;
 
 use Austral\AdminBundle\Admin\Admin;
+use Austral\AdminBundle\Event\AdminEvents;
 use Austral\AdminBundle\Event\FormAdminEvent;
 use Austral\AdminBundle\Event\ListAdminEvent;
 use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\FormBundle\Field\PasswordField;
 use Austral\FormBundle\Field\SelectField;
+use Austral\FormBundle\Field\SwitchField;
 use Austral\FormBundle\Field\TextField;
 use Austral\FormBundle\Layout\Fieldset;
 use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Validator\Constraints\UserPassword;
+use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Constraints\Email;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Constraints\Regex;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
@@ -36,8 +42,8 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
  *
  * Module "account": the page "my account" of admin-bundle (/me), the form of the module with the user of the session.
  * Every query of the module is restricted to that user: nobody reaches another account here, whatever his roles.
- * The fields: name, login, password (the current password required only to change it), language and theme of the
- * interface.
+ * The fields: name, login, password (the current password required only to change it or the email), language and theme
+ * of the interface. With a two-factor method: a box to forget the trusted devices.
  * An application changes them as for any module: its own Admin class in the YAML of the module, or a listener of
  * AdminEvents::FORM_CONFIGURE.
  *
@@ -48,11 +54,24 @@ class AccountAdmin extends Admin
   /**
    * @param TokenStorageInterface $tokenStorage
    * @param list<string>          $languages    Languages of the interface
+   * @param TwoFactorManager|null $twoFactor    Null without SchebTwoFactorBundle
    */
   public function __construct(
     protected readonly TokenStorageInterface $tokenStorage,
     protected readonly array $languages = ['en', 'fr'],
+    protected readonly ?TwoFactorManager $twoFactor = null,
   ) {
+  }
+
+  /**
+   * @return array<string, string>
+   */
+  public function getEvents(): array
+  {
+    return [
+      AdminEvents::FORM_SAVE_BEFORE => 'formSaveBefore',
+      AdminEvents::FORM_SAVE_AFTER => 'formSaveAfter',
+    ];
   }
 
   /**
@@ -95,7 +114,8 @@ class AccountAdmin extends Admin
    */
   public function configureFormMapper(FormAdminEvent $event): void
   {
-    if (!$event->getObject() instanceof UserInterface)
+    $user = $event->getObject();
+    if (!$user instanceof UserInterface)
     {
       return;
     }
@@ -105,6 +125,8 @@ class AccountAdmin extends Admin
       $languages["choices.language.{$language}"] = $language;
     }
     $mapper = $event->getMapper();
+    // Before the form is submitted: the email of the database
+    $email = $user->getEmail();
 
     $mapper->addFieldset('interface', false, Fieldset::POSITION_RIGHT)
       ->add(SelectField::create('language', $languages, ['required' => true]))
@@ -121,7 +143,7 @@ class AccountAdmin extends Admin
       ->end()
       ->addGroup('login')
         ->add(TextField::create('username', $this->requiredText()))
-        ->add(TextField::create('email', $this->requiredText()))
+        ->add(TextField::create('email', $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5)])))
       ->end();
 
     $mapper->addFieldset('password', 'fieldset.password')
@@ -135,31 +157,89 @@ class AccountAdmin extends Admin
         'mapped' => false,
         'required' => false,
         'auto_constraints' => false,
-        'constraints' => [new Callback(self::validateCurrentPassword(...))],
+        'helper' => 'helpers.currentPassword',
+        'constraints' => [new Callback(static fn (mixed $value, ExecutionContextInterface $context) => self::validateCurrentPassword($value, $context, $email))],
+      ]))
+      ->add(SwitchField::create('forgetTrustedDevices', [
+        'mapped' => false,
+        'appearance' => SwitchField::APPEARANCE_CHECKBOX,
+        'helper' => 'helpers.forgetTrustedDevices',
+        'visible' => null !== $this->twoFactor && null !== $user->getTwoFactorMethod(),
       ]));
   }
 
   /**
    * validateCurrentPassword
-   * The current password is checked only when a new password is given: the other fields of the account are saved
-   * without it.
+   * The current password is checked when a new password is given or when the email changes (the password reset, the
+   * login link and the two-factor codes are sent to it): the other fields of the account are saved without it.
    *
    * @param mixed                     $value   The current password given in the form
    * @param ExecutionContextInterface $context
+   * @param string                    $email   The email before the form
    *
    * @return void
    */
-  public static function validateCurrentPassword(mixed $value, ExecutionContextInterface $context): void
+  public static function validateCurrentPassword(mixed $value, ExecutionContextInterface $context, string $email): void
   {
     $form = $context->getRoot();
     $user = $form instanceof FormInterface ? $form->getData() : null;
-    if (!$user instanceof UserInterface || null === $user->getPlainPassword() || '' === $user->getPlainPassword())
+    if (!$user instanceof UserInterface || ($user->getEmail() === $email && \in_array($user->getPlainPassword(), [null, ''], true)))
     {
       return;
     }
     $context->getValidator()
       ->inContext($context)
       ->validate($value, new UserPassword(message: 'errors.currentPassword.invalid'));
+  }
+
+  /**
+   * formSaveBefore
+   * The current password again: a form sent with some of its fields only (PATCH, mcp-bundle) does not validate the
+   * fields left out.
+   *
+   * @param FormAdminEvent $event
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when the email or the password changes without the current password
+   */
+  protected function formSaveBefore(FormAdminEvent $event): void
+  {
+    $user = $event->getObject();
+    if (!$user instanceof UserInterface)
+    {
+      return;
+    }
+    $original = $event->getModule()->getEntityManager()->getDoctrineEntityManager()->getUnitOfWork()->getOriginalEntityData($user);
+    if (($original['email'] ?? null) === $user->getEmail() && \in_array($user->getPlainPassword(), [null, ''], true))
+    {
+      return;
+    }
+    // A wrong password makes the form invalid: it is never saved
+    $form = $event->getForm();
+    $field = null !== $form && $form->has('currentPassword') ? $form->get('currentPassword') : null;
+    if (null === $field || !$field->isSubmitted() || \in_array($field->getData(), [null, ''], true))
+    {
+      throw new AccessDeniedException('The email and the password of an account are changed with its current password.');
+    }
+  }
+
+  /**
+   * formSaveAfter
+   * The trusted devices are forgotten when the box is checked.
+   *
+   * @param FormAdminEvent $event
+   *
+   * @return void
+   */
+  protected function formSaveAfter(FormAdminEvent $event): void
+  {
+    $user = $event->getObject();
+    $form = $event->getForm();
+    if ($user instanceof UserInterface && null !== $form && $form->has('forgetTrustedDevices') && true === $form->get('forgetTrustedDevices')->getData())
+    {
+      $this->twoFactor?->forgetTrustedDevices($user);
+    }
   }
 
   /**
@@ -173,10 +253,12 @@ class AccountAdmin extends Admin
   }
 
   /**
+   * @param list<Constraint> $constraints With NotBlank
+   *
    * @return array<string, mixed>
    */
-  protected function requiredText(): array
+  protected function requiredText(array $constraints = []): array
   {
-    return ['required' => true, 'constraints' => [new NotBlank()], 'form_options' => ['empty_data' => '']];
+    return ['required' => true, 'constraints' => [new NotBlank(), ...$constraints], 'form_options' => ['empty_data' => '']];
   }
 }

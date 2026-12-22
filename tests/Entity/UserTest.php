@@ -17,6 +17,8 @@ use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
+use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
+use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
 use PHPUnit\Framework\TestCase;
 
 final class UserTest extends TestCase
@@ -184,6 +186,113 @@ final class UserTest extends TestCase
     self::assertNull($user->getPasswordResetSelector());
     self::assertNull($user->getPasswordResetHash());
     self::assertNull($user->getPasswordResetExpiresAt());
+  }
+
+  /**
+   * testTheSessionKeepsOnlyTheVersionOfTheTwoFactorAuthentication
+   *
+   * @return void
+   */
+  public function testTheSessionKeepsOnlyTheVersionOfTheTwoFactorAuthentication(): void
+  {
+    $user = $this->twoFactorUser(new SecurityKit());
+    self::assertSame('totp', $user->getTwoFactorMethod());
+    self::assertSame('encrypted-pending', $user->getTwoFactorPendingSecret());
+
+    $serialized = serialize($user);
+    foreach (['totp', 'encrypted-secret', 'encrypted-pending', 'recovery-fingerprint', 'email-fingerprint'] as $value)
+    {
+      self::assertStringNotContainsString($value, $serialized);
+    }
+    $fromSession = unserialize($serialized);
+    self::assertInstanceOf(User::class, $fromSession);
+    self::assertNull($fromSession->getTwoFactorMethod());
+    self::assertNull($fromSession->getTwoFactorSecret());
+    self::assertNull($fromSession->getTwoFactorEnabledAt());
+    self::assertSame([], $fromSession->getTwoFactorRecoveryCodes());
+    self::assertSame($user->getTrustedTokenVersion(), $fromSession->getTrustedTokenVersion());
+  }
+
+  /**
+   * testTheOtherSessionsAreClosedWhenTheTwoFactorMethodChanges
+   *
+   * @return void
+   */
+  public function testTheOtherSessionsAreClosedWhenTheTwoFactorMethodChanges(): void
+  {
+    $kit = new SecurityKit();
+    $storage = new TwoFactorStorage($kit->users);
+    $user = $kit->user();
+    foreach ([
+      static fn () => $storage->enable($user, 'totp', 'encrypted-secret', [], new \DateTimeImmutable()),
+      static fn () => $storage->enable($user, 'email', null, [], new \DateTimeImmutable()),
+      static fn () => $storage->disable($user),
+    ] as $change)
+    {
+      $fromSession = unserialize(serialize($user));
+      self::assertInstanceOf(User::class, $fromSession);
+      self::assertTrue($fromSession->isEqualTo($user));
+      $change();
+      self::assertFalse($fromSession->isEqualTo($user));
+    }
+  }
+
+  /**
+   * testACodeDoesNotLogTheUserOut
+   *
+   * @return void
+   */
+  public function testACodeDoesNotLogTheUserOut(): void
+  {
+    $kit = new SecurityKit();
+    $storage = new TwoFactorStorage($kit->users);
+    $user = $this->twoFactorUser($kit);
+    $fromSession = unserialize(serialize($user));
+    self::assertInstanceOf(User::class, $fromSession);
+
+    $storage->useTotpStep($user, 2);
+    $storage->clearAttempts($user);
+    $storage->useRecoveryCode($user, 'recovery-fingerprint');
+    $storage->savePendingSecret($user, 'other');
+    self::assertTrue($fromSession->isEqualTo($user));
+  }
+
+  /**
+   * testASessionOpenedBeforeTheTwoFactorColumnsIsKept
+   *
+   * @return void
+   */
+  public function testASessionOpenedBeforeTheTwoFactorColumnsIsKept(): void
+  {
+    $user = $this->user();
+    $data = $user->__serialize();
+    unset($data['twoFactorVersion']);
+    $fromSession = new User();
+    $fromSession->__unserialize($data);
+
+    self::assertTrue($fromSession->isEqualTo($user));
+  }
+
+  /**
+   * twoFactorUser
+   * A user with every two-factor column, written by the storage (the entity has no setter).
+   *
+   * @param SecurityKit $kit
+   *
+   * @return User
+   */
+  private function twoFactorUser(SecurityKit $kit): User
+  {
+    $user = $kit->user();
+    $storage = new TwoFactorStorage($kit->users);
+    $now = new \DateTimeImmutable();
+    $storage->enable($user, 'totp', 'encrypted-secret', ['recovery-fingerprint'], $now);
+    $storage->savePendingSecret($user, 'encrypted-pending');
+    $storage->saveEmailCode($user, 'email-fingerprint', $now->modify('+10 minutes'), $now);
+    $storage->reserveAttempt($user, 5, $now, $now->modify('-15 minutes'));
+    $storage->useTotpStep($user, 1);
+
+    return $user;
   }
 
   private function user(): User

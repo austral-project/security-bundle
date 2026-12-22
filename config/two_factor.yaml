@@ -1,0 +1,43 @@
+# Two-factor authentication, loaded only when SchebTwoFactorBundle is enabled (AustralSecurityExtension). It is asked by
+# the firewalls with "two_factor" in security.yaml.
+services:
+
+  Austral\SecurityBundle\TwoFactor\TwoFactorCipher:
+    arguments:
+      $encryptionKey: ~
+
+  Austral\SecurityBundle\TwoFactor\TwoFactorStorage:
+    arguments:
+      $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'
+
+  Austral\SecurityBundle\TwoFactor\TwoFactorManager:
+    arguments:
+      $storage: '@Austral\SecurityBundle\TwoFactor\TwoFactorStorage'
+      $cipher: '@Austral\SecurityBundle\TwoFactor\TwoFactorCipher'
+      $dispatcher: '@event_dispatcher'
+      $roleHierarchy: '@security.role_hierarchy'
+      $clock: '@clock'
+
+  austral.security.two_factor:
+    alias: Austral\SecurityBundle\TwoFactor\TwoFactorManager
+    public: true
+
+  Austral\SecurityBundle\Security\TwoFactorProvider:
+    arguments:
+      $twoFactor: '@Austral\SecurityBundle\TwoFactor\TwoFactorManager'
+      $formRenderer: '@scheb_two_factor.security.form_renderer'
+      $logger: '@?logger'
+    tags:
+      - { name: scheb_two_factor.provider, alias: austral }
+
+  Austral\SecurityBundle\Security\RecoveryCodeManager:
+    arguments:
+      $twoFactor: '@Austral\SecurityBundle\TwoFactor\TwoFactorManager'
+      $logger: '@?logger'
+
+  Austral\SecurityBundle\Command\TwoFactorCommand:
+    arguments:
+      $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'
+      $twoFactor: '@Austral\SecurityBundle\TwoFactor\TwoFactorManager'
+    tags:
+      - { name: console.command, command: 'austral:security:two-factor' }

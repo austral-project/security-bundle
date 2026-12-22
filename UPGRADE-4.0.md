@@ -66,6 +66,28 @@ groups.
 
 3. Run the migrations.
 
+#### Columns of the two-factor authentication
+
+The user has eleven new columns. They are needed **even without the two-factor authentication**: without the migration,
+every query on the users fails. An application already on `4.x` generates it with `doctrine:migrations:diff` too; it only
+adds columns:
+
+```sql
+-- MySQL
+ALTER TABLE austral_security_user
+  ADD two_factor_method VARCHAR(16) DEFAULT NULL,
+  ADD two_factor_secret VARCHAR(255) DEFAULT NULL,
+  ADD two_factor_pending_secret VARCHAR(255) DEFAULT NULL,
+  ADD two_factor_enabled_at DATETIME DEFAULT NULL,
+  ADD two_factor_recovery_codes JSON DEFAULT NULL,
+  ADD two_factor_email_code_hash VARCHAR(64) DEFAULT NULL,
+  ADD two_factor_email_code_expires_at DATETIME DEFAULT NULL,
+  ADD two_factor_attempts INT DEFAULT 0 NOT NULL,
+  ADD two_factor_attempts_started_at DATETIME DEFAULT NULL,
+  ADD two_factor_totp_step INT DEFAULT NULL,
+  ADD two_factor_version INT DEFAULT 0 NOT NULL;
+```
+
 ### Passwords
 
 `MigratePasswordHasher` and the salt are removed. The users are hashed with the hasher of `security.yaml`:
@@ -105,8 +127,32 @@ the one of the back office is documented by admin-bundle. Keep in `config/packag
 For the login link, add `login_link` to the firewall; in the back office, enable its page with
 `austral_admin.security.login_link: true` (see admin-bundle).
 
-`security.authorization_checker` is no longer replaced: a root user is granted everything by the `RootVoter`
+`security.authorization_checker` is no longer replaced: a root user is granted every role by the `RootVoter`
 (priority 1000), the other users go through the usual voters.
+
+### Rights of a root user
+
+The `RootVoter` leaves the attributes that tell how the user logged in to the voters of Symfony: `IS_AUTHENTICATED_*`,
+`IS_REMEMBERED`, `IS_IMPERSONATOR` and `PUBLIC_ACCESS`. A root user logged in by a "remember me" cookie is no longer
+`IS_AUTHENTICATED_FULLY`. He also has no right between his password and his two-factor code.
+
+```php
+// Before: always true for a root user
+$authorizationChecker->isGranted('IS_AUTHENTICATED_FULLY');
+$authorizationChecker->isGranted('IS_IMPERSONATOR');
+
+// After: true only when it is the case. For a right, check a role
+$authorizationChecker->isGranted('ROLE_ADMIN_ACCESS');
+```
+
+### Two-factor authentication
+
+It is optional: without `SchebTwoFactorBundle` in `config/bundles.php`, the login does not change. To enable it, see the
+README. If Flex enables the bundle and creates `config/routes/scheb_2fa.yaml`, delete this file for the back office: its
+pages are those of admin-bundle.
+
+Composer installs scheb/2fa-bundle, scheb/2fa-backup-code, scheb/2fa-trusted-device, spomky-labs/otphp and lcobucci/jwt in
+every case. The PHP extension `sodium` is required.
 
 ### Moved to admin-bundle and to the bridge
 
@@ -147,9 +193,80 @@ any more.
 A custom user class implements `Austral\Contracts\File\CropperInterface` (through the base `User`) instead of
 `Austral\EntityFileBundle\Entity\Interfaces\CropperInterface`.
 
+### User class that does not extend `User`
+
+`UserInterface` extends `Scheb\TwoFactorBundle\Model\TrustedDeviceInterface` and has five new methods. An entity that
+extends the base `User` has nothing to do.
+
+```php
+// Before
+final class CustomUser implements UserInterface
+{
+    // ...
+}
+
+// After
+final class CustomUser implements UserInterface
+{
+    // ...
+    public function getTrustedTokenVersion(): int { /* changes with the method */ }
+    public function getTwoFactorMethod(): ?string { /* totp, email or null */ }
+    public function getTwoFactorSecret(): ?string { /* encrypted */ }
+    public function getTwoFactorPendingSecret(): ?string { /* encrypted */ }
+    public function getTwoFactorEnabledAt(): ?\DateTimeImmutable { /* ... */ }
+    public function getTwoFactorRecoveryCodes(): array { /* fingerprints */ }
+}
+```
+
+`TwoFactorStorage` writes the properties of the base `User` by their name (`twoFactorMethod`, `twoFactorSecret`...): a class
+of your own needs the same mapped properties.
+
 ### Sessions
 
 The user stored in the session changes: the users are logged out once after the upgrade.
+
+The session also holds the version of the two-factor columns. When the method of a user is enabled, replaced or removed,
+his other sessions are closed. Adding these columns does not log anybody out.
+
+### Email, username and password in the forms
+
+| Before | After |
+|---|---|
+| "My account": the current password is required to change the password | also required to change the email |
+| Modules of the users and administrators: a user changes his own email, username and password on his page | these fields are not on his own page, he uses "my account" |
+| An administrator changes the email of any user he can edit | the email of a user with the method `email` is changed by a root user only |
+| Any text is accepted as an email | the email must be a valid address |
+
+The two rules of the modules are checked again before the save: a field added back by a listener or an Admin class gives an
+`AccessDeniedException`.
+
+### Admin classes that extend `AbstractUserAdmin` or `AccountAdmin`
+
+`requiredText()` takes the constraints to add. A subclass that overrides it without this argument is a fatal error:
+
+```php
+// Before
+protected function requiredText(): array
+
+// After
+protected function requiredText(array $constraints = []): array
+```
+
+`AccountAdmin::validateCurrentPassword()` needs the email before the form is submitted:
+
+```php
+// Before
+new Callback(self::validateCurrentPassword(...))
+
+// After
+$email = $user->getEmail();
+new Callback(static fn (mixed $value, ExecutionContextInterface $context) => self::validateCurrentPassword($value, $context, $email))
+```
+
+`AccountAdmin` has `getEvents()` and `formSaveBefore()`: a subclass that overrides one of them calls the parent.
+
+A subclass of `AbstractUserAdmin` with its own service definition gives `$urls` (`AdminUrlGenerator`) and `$twoFactorEnabled`
+(`%austral_admin.security.two_factor%`) to show the action that removes the two-factor authentication. Both are optional.
 
 ### Protected helper methods are no longer static
 

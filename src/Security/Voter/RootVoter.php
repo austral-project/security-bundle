@@ -14,12 +14,17 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Security\Voter;
 
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Scheb\TwoFactorBundle\Security\Authentication\Token\TwoFactorTokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 
 /**
- * Austral Root Voter: a root user (type "root") is granted every attribute.
+ * Austral Root Voter: a root user (type "root") has all the rights.
+ *
+ * Except what tells how the user logged in (IS_AUTHENTICATED_*, IS_REMEMBERED, IS_IMPERSONATOR, PUBLIC_ACCESS): the
+ * voters of Symfony answer, also for a root user. And except between the password and the two-factor code: the user is
+ * known, but he has no right yet.
  *
  * With the default strategy of Symfony (affirmative), one granted vote wins over the denied ones. With the
  * strategies "consensus" or "unanimous", a voter that denies can still deny a root user.
@@ -28,6 +33,9 @@ use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
  */
 final class RootVoter implements VoterInterface
 {
+  private const array AUTHENTICATION_ATTRIBUTES = ['IS_REMEMBERED', 'IS_IMPERSONATOR', 'PUBLIC_ACCESS'];
+  private const string AUTHENTICATION_PREFIX = 'IS_AUTHENTICATED';
+
   /**
    * @param TokenInterface $token
    * @param mixed          $subject
@@ -39,13 +47,32 @@ final class RootVoter implements VoterInterface
   public function vote(TokenInterface $token, mixed $subject, array $attributes, ?Vote $vote = null): int
   {
     $user = $token->getUser();
-    if ($user instanceof UserInterface && $user->isSuperAdmin())
+    if ($token instanceof TwoFactorTokenInterface || !$user instanceof UserInterface || !$user->isSuperAdmin())
     {
-      $vote?->addReason('The user is root.');
+      return self::ACCESS_ABSTAIN;
+    }
+    foreach ($attributes as $attribute)
+    {
+      if (!$this->isAuthenticationAttribute($attribute))
+      {
+        $vote?->addReason('The user is root.');
 
-      return self::ACCESS_GRANTED;
+        return self::ACCESS_GRANTED;
+      }
     }
 
     return self::ACCESS_ABSTAIN;
+  }
+
+  /**
+   * isAuthenticationAttribute
+   *
+   * @param mixed $attribute
+   *
+   * @return bool True when the attribute tells how the user logged in, not what he can do
+   */
+  private function isAuthenticationAttribute(mixed $attribute): bool
+  {
+    return \is_string($attribute) && (str_starts_with($attribute, self::AUTHENTICATION_PREFIX) || \in_array($attribute, self::AUTHENTICATION_ATTRIBUTES, true));
   }
 }

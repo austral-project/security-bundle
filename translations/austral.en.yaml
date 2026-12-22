@@ -73,8 +73,12 @@ fields:
     entitled:                                   Key
   enabled:
     entitled:                                   Enabled
+  forgetTrustedDevices:
+    entitled:                                   Forget my trusted devices
 
 helpers:
+  currentPassword:                              Needed to change the email or the password.
+  forgetTrustedDevices:                         The two-factor code is asked again on all your devices, at their next login.
   keyname:                                      Generated from the name when empty.
 
 roles:
