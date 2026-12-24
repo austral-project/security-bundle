@@ -29,6 +29,13 @@ choices:
 actions:
   authenticated:                                Se connecter
 
+dashboard:
+  actions:
+    adminUser:
+      entitled:                                 Ajouter un administrateur
+    user:
+      entitled:                                 Ajouter un utilisateur
+
 fieldset:
   connexionInformation:                         Information de connexion
   permissions:                                  Permissions

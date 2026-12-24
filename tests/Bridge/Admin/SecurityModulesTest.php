@@ -60,6 +60,24 @@ final class SecurityModulesTest extends AdminWebTestCase
     self::assertStringContainsString('root@austral.dev', $this->client->getInternalResponse()->getContent());
   }
 
+  public function testTheActionsOfTheDashboard(): void
+  {
+    $this->login('root');
+    $crawler = $this->client->request('GET', '/austral-admin/');
+
+    self::assertResponseIsSuccessful();
+    $actions = $crawler->filter('.austral-admin-dashboard-block--actions a')->each(static fn ($link): array => [(string) $link->attr('href'), $link->filter('.entitled')->text()]);
+    self::assertSame([
+      ['/austral-admin/security/admin-users/new', 'Add an administrator'],
+      ['/austral-admin/security/users/new', 'Add a user'],
+    ], $actions, 'As in 3.1, for a user who can create them.');
+    foreach ($actions as [$url])
+    {
+      $this->client->request('GET', $url);
+      self::assertResponseIsSuccessful($url);
+    }
+  }
+
   public function testTheUsersModuleShowsTheUsersOnly(): void
   {
     $this->user('member', UserInterface::USER_TYPE_USER);

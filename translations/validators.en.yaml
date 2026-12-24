@@ -1,0 +1,9 @@
+# Messages of the constraints of security-bundle (domain validators).
+errors:
+  plainPassword:
+    regex:                                      The password must be at least 8 characters long, contain 1 uppercase, 1 lowercase and 1 number.
+    blank:                                      The password is required.
+  currentPassword:
+    invalid:                                    The current password is not valid.
+  role:
+    format:                                     A role starts with "ROLE_" followed by capital letters, digits and "_".

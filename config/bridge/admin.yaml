@@ -25,6 +25,15 @@ services:
     tags:
       - { name: austral.admin }
 
+  # Actions of the dashboard of admin-bundle: "Add an administrator", "Add a user"
+  Austral\SecurityBundle\Bridge\Admin\DashboardListener:
+    arguments:
+      $moduleRegistry: '@austral.admin.module_registry'
+      $moduleAccess:   '@Austral\AdminBundle\Security\ModuleAccess'
+      $adminUrls:      '@austral.admin.url_generator'
+    tags:
+      - { name: kernel.event_listener, event: austral.admin.dashboard, method: dashboard }
+
   # Module "account": the page "my account" of admin-bundle (/me)
   Austral\SecurityBundle\Bridge\Admin\AccountAdmin:
     arguments:

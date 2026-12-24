@@ -12,6 +12,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Added
 
+- Dashboard, as in 3.1: the actions "Add an administrator" and "Add a user" (`Bridge\Admin\DashboardListener`, `DashboardEvent::addAction()`), for the users who can create them; texts `dashboard.actions.adminUser.entitled`, `dashboard.actions.user.entitled` (en/fr).
 - Two-factor authentication, with scheb/2fa-bundle: an authenticator application (`totp`) or a code by email (`email`), one
   method by user, enabled once its first code is confirmed. Active only with `SchebTwoFactorBundle` enabled and
   `two_factor` in the firewall. See the README
@@ -104,6 +105,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- The errors of the forms of the administration (password, current password, format of a role) are sentences, in French and in English: their translations are also in the domain `validators`, read by the constraints.
 - Translations `roles.show` and `roles.status` (actions of the errors of log-bundle), missing in the permissions of a group.
 - Passwords hashed as `password@salt`: no user created in 4.x could log in
 - `refreshUser()` raised an error for a disabled user (500 error), reloaded by username and threw

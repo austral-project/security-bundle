@@ -29,6 +29,13 @@ choices:
 actions:
   authenticated:                                Authenticated
 
+dashboard:
+  actions:
+    adminUser:
+      entitled:                                 Add an administrator
+    user:
+      entitled:                                 Add a user
+
 fieldset:
   connexionInformation:                         Connexion information
   permissions:                                  Roles
