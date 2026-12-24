@@ -119,7 +119,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
   /**
    * @var string|null
    */
-  #[ORM\Column(name: 'language', type: Types::STRING, length: 4, nullable: true)]
+  #[ORM\Column(name: 'language', type: Types::STRING, length: 20, nullable: true)]
   protected ?string $language = null;
 
   /**

@@ -19,6 +19,7 @@ use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
 use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
+use Doctrine\ORM\Mapping\Column;
 use PHPUnit\Framework\TestCase;
 
 final class UserTest extends TestCase
@@ -33,6 +34,19 @@ final class UserTest extends TestCase
     self::assertFalse($user->getIsActive());
     self::assertSame(UserInterface::USER_INTERFACE_AUTO, $user->getInterfaceTheme());
     self::assertSame($user->getId(), $user->getUserIdentifier(), 'Without username the id identifies the user.');
+  }
+
+  /**
+   * The column accepts a locale with its script and its region (zh_Hant_TW), as the translations.
+   *
+   * @return void
+   */
+  public function testTheLengthOfTheLanguage(): void
+  {
+    $attributes = new \ReflectionProperty(User::class, 'language')->getAttributes(Column::class);
+
+    self::assertCount(1, $attributes);
+    self::assertSame(20, $attributes[0]->newInstance()->length);
   }
 
   public function testTheInitialsOfTheUser(): void

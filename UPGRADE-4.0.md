@@ -62,6 +62,8 @@ groups.
    CREATE UNIQUE INDEX UNIQ_... ON austral_security_user (password_reset_selector);
    ```
 
+   The column `language` also goes from 4 to 20 characters.
+
    The diff may also rename the indexes and foreign keys of `austral_security_user_group`: keep them.
 
 3. Run the migrations.

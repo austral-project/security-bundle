@@ -65,6 +65,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Changed
 
+- **BREAKING** The column `language` of the user has 20 characters instead of 4 (`fr_FR`, `zh_Hant_TW`): a migration is needed
 - **BREAKING** The user has the columns `two_factor_*`: a migration is needed, even without the two-factor authentication
 - **BREAKING** `UserInterface` extends `TrustedDeviceInterface` of scheb/2fa-bundle (`getTrustedTokenVersion()`) and has
   `getTwoFactorMethod()`, `getTwoFactorSecret()`, `getTwoFactorPendingSecret()`, `getTwoFactorEnabledAt()` and
