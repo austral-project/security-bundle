@@ -29,6 +29,7 @@ use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\EntityManager\GroupEntityManager;
 use Austral\SecurityBundle\EntityManager\RoleEntityManager;
 use Austral\SecurityBundle\EntityManager\UserEntityManager;
+use Austral\SecurityBundle\Event\SecurityEvents;
 use Austral\SecurityBundle\Listener\PasswordListener;
 use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Austral\SecurityBundle\Password\PasswordResetManager;
@@ -50,9 +51,12 @@ use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
 use PHPUnit\Framework\TestCase;
 use Scheb\TwoFactorBundle\DependencyInjection\SchebTwoFactorExtension;
 use Scheb\TwoFactorBundle\SchebTwoFactorBundle;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
+use Symfony\Component\DependencyInjection\ParameterBag\EnvPlaceholderParameterBag;
 use Symfony\Component\Security\Core\Role\RoleHierarchy;
 
 final class AustralSecurityExtensionTest extends TestCase
@@ -194,6 +198,68 @@ final class AustralSecurityExtensionTest extends TestCase
     }
     self::assertFalse($container->hasAlias('austral.security.two_factor'));
     self::assertTrue($container->hasDefinition(RootVoter::class));
+  }
+
+  /**
+   * testTheKeyOfTheEnvironmentWithoutSchebTwoFactorBundle
+   * The recipe gives the key by an environment variable: Symfony refuses the variables that nothing uses.
+   *
+   * @return void
+   */
+  public function testTheKeyOfTheEnvironmentWithoutSchebTwoFactorBundle(): void
+  {
+    $container = new ContainerBuilder(new EnvPlaceholderParameterBag(['kernel.bundles' => []]));
+    foreach (['doctrine.orm.entity_manager', 'event_dispatcher', 'security.user_password_hasher'] as $id)
+    {
+      $container->setDefinition($id, new Definition()->setSynthetic(true)->setPublic(true));
+    }
+    $container->registerExtension(new AustralSecurityExtension());
+    $container->loadFromExtension('austral_security', self::CONFIG + ['two_factor' => [
+      'encryption_key' => '%env(default::AUSTRAL_TWO_FACTOR_KEY)%',
+      'issuer' => '%env(AUSTRAL_TWO_FACTOR_ISSUER)%',
+    ]]);
+    $container->compile();
+
+    self::assertIsString(new PhpDumper($container)->dump());
+    self::assertFalse($container->has('austral.security.two_factor'));
+  }
+
+  /**
+   * testTheLoginLinkHasTheIntervalOfThePasswordReset
+   *
+   * @return void
+   */
+  public function testTheLoginLinkHasTheIntervalOfThePasswordReset(): void
+  {
+    $kit = new SecurityKit();
+    $kit->user();
+    $requested = 0;
+    $kit->dispatcher->addListener(SecurityEvents::LOGIN_LINK_REQUESTED, static function () use (&$requested): void {
+      ++$requested;
+    });
+    $clock = new MockClock('2026-12-24 10:00:00');
+    $container = $this->load();
+    foreach (['cache.app', 'clock'] as $id)
+    {
+      $container->setDefinition($id, new Definition()->setSynthetic(true)->setPublic(true));
+    }
+    $container->register('login_link_handler', FakeLoginLinkHandler::class)->addTag(LoginLinkHandlerPass::TAG, ['firewall' => 'main']);
+    $container->addCompilerPass(new LoginLinkHandlerPass());
+    $container->compile();
+    $container->set('doctrine.orm.entity_manager', $kit->doctrine);
+    $container->set('event_dispatcher', $kit->dispatcher);
+    $container->set('cache.app', new ArrayAdapter(clock: $clock));
+    $container->set('clock', $clock);
+    $loginLink = $container->get('austral.security.login_link');
+    self::assertInstanceOf(LoginLinkRequester::class, $loginLink);
+
+    $loginLink->request('main', 'jane@austral.dev');
+    $clock->sleep(29);
+    $loginLink->request('main', 'jane@austral.dev');
+    self::assertSame(1, $requested);
+    $clock->sleep(1);
+    $loginLink->request('main', 'jane@austral.dev');
+    self::assertSame(2, $requested, 'password_reset.request_interval: 30 seconds.');
   }
 
   /**

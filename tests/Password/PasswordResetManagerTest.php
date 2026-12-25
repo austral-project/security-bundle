@@ -154,6 +154,28 @@ final class PasswordResetManagerTest extends TestCase
     self::assertNull($this->manager->verify($token), 'A token is used once.');
   }
 
+  /**
+   * testTheEventIsDispatchedAfterTheSave
+   * A listener reads the new password in the database.
+   *
+   * @return void
+   */
+  public function testTheEventIsDispatchedAfterTheSave(): void
+  {
+    $user = $this->kit->user('jane@austral.dev');
+    $this->manager->request('jane@austral.dev', $this->url(...));
+    $saved = null;
+    $this->kit->dispatcher->addListener(SecurityEvents::PASSWORD_RESET, function (PasswordResetEvent $event) use (&$saved): void {
+      $doctrine = $this->kit->users->getDoctrineEntityManager();
+      $saved = $doctrine->createQuery(\sprintf('SELECT user.password FROM %s user WHERE user.id = :id', $event->getUser()::class))->setParameter('id', $event->getUser()->getId())->getSingleScalarResult();
+    });
+
+    $this->manager->reset($this->requested[0]->getToken(), 'new-secret');
+
+    self::assertNotNull($saved);
+    self::assertSame($user->getPassword(), $saved);
+  }
+
   public function testNoResetWithAnInvalidToken(): void
   {
     $this->expectException(InvalidPasswordResetTokenException::class);

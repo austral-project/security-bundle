@@ -68,6 +68,10 @@ services:
     tags:
       - { name: kernel.event_listener, event: 'austral.entity_manager.update', method: update }
 
+  Austral\SecurityBundle\Listener\LoginListener:
+    tags:
+      - { name: kernel.event_listener, event: Symfony\Component\Security\Http\Event\LoginSuccessEvent, method: onLoginSuccess }
+
   austral.security.password.listener:
     alias: Austral\SecurityBundle\Listener\PasswordListener
 
@@ -89,6 +93,9 @@ services:
       $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'
       $dispatcher: '@event_dispatcher'
       $handlers: !service_locator { }
+      $cache: '@?cache.app'
+      $requestInterval: '%austral_security.password_reset.request_interval%'
+      $clock: '@?clock'
 
   austral.security.login_link:
     alias: Austral\SecurityBundle\LoginLink\LoginLinkRequester

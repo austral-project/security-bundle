@@ -288,6 +288,70 @@ final class UserTest extends TestCase
   }
 
   /**
+   * testTheUserIsLoggedOutWhenItsRolesChange
+   *
+   * @return void
+   */
+  public function testTheUserIsLoggedOutWhenItsRolesChange(): void
+  {
+    $edit = new Role()->setRole('ROLE_EDIT')->setName('Edit');
+    $publish = new Role()->setRole('ROLE_PUBLISH')->setName('Publish');
+    $editors = new Group()->setKeyname('editors')->setName('Editors');
+    $editors->addRole($publish);
+    foreach ([
+      'role' => static fn (User $user) => $user->removeSecurityRole($edit),
+      'group' => static fn (User $user) => $user->removeGroup($editors),
+      'role of the group' => static fn () => $editors->removeRole($publish),
+      'type' => static fn (User $user) => $user->setTypeUser(UserInterface::USER_TYPE_USER),
+    ] as $name => $change)
+    {
+      $user = $this->user();
+      $user->addSecurityRole($edit)->addGroup($editors);
+      $fromSession = unserialize(serialize($user));
+      self::assertInstanceOf(User::class, $fromSession);
+      self::assertTrue($fromSession->isEqualTo($user), $name);
+      $change($user);
+      self::assertFalse($fromSession->isEqualTo($user), $name);
+    }
+  }
+
+  /**
+   * testTheOrderOfTheRolesDoesNotLogTheUserOut
+   *
+   * @return void
+   */
+  public function testTheOrderOfTheRolesDoesNotLogTheUserOut(): void
+  {
+    $edit = new Role()->setRole('ROLE_EDIT')->setName('Edit');
+    $publish = new Role()->setRole('ROLE_PUBLISH')->setName('Publish');
+    $user = $this->user();
+    $user->addSecurityRole($edit)->addSecurityRole($publish);
+    $fromSession = unserialize(serialize($user));
+    self::assertInstanceOf(User::class, $fromSession);
+
+    $user->removeSecurityRole($edit)->addSecurityRole($edit);
+    self::assertTrue($fromSession->isEqualTo($user));
+  }
+
+  /**
+   * testASessionOpenedBeforeTheRolesWereKept
+   *
+   * @return void
+   */
+  public function testASessionOpenedBeforeTheRolesWereKept(): void
+  {
+    $user = $this->user();
+    $data = $user->__serialize();
+    unset($data['roles']);
+    $fromSession = new User();
+    $fromSession->__unserialize($data);
+    self::assertTrue($fromSession->isEqualTo($user), 'A user without role nor group stays logged in.');
+
+    $user->addSecurityRole(new Role()->setRole('ROLE_EDIT')->setName('Edit'));
+    self::assertFalse($fromSession->isEqualTo($user), 'The rights of the session are unknown: he logs in again.');
+  }
+
+  /**
    * twoFactorUser
    * A user with every two-factor column, written by the storage (the entity has no setter).
    *

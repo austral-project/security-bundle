@@ -47,13 +47,24 @@ class AdminUserAdmin extends AbstractUserAdmin
    */
   protected function configureTypeFields(FormAdminEvent $event): void
   {
+    $user = $event->getObject();
     $choices = [];
     foreach ($this->types() as $type => $label)
     {
       $choices[$label] = $type;
     }
     $event->getMapper()->addFieldset('rights')
-      ->add(SelectField::create('typeUser', $choices, ['required' => true]))
+      ->add(SelectField::create('typeUser', $choices, [
+        'required' => true,
+        'visible' => $event->isCreate() || ($user instanceof UserInterface && $this->canChangeRights($user)),
+        // Without type, the field has its error: setTypeUser() refuses null
+        'setter' => static function (UserInterface &$user, ?string $type): void {
+          if (null !== $type)
+          {
+            $user->setTypeUser($type);
+          }
+        },
+      ]))
       ->add(SwitcherField::create('interfaceTheme', [
         'choices.interfaceTheme.auto' => UserInterface::USER_INTERFACE_AUTO,
         'choices.interfaceTheme.light' => UserInterface::USER_INTERFACE_LIGHT,

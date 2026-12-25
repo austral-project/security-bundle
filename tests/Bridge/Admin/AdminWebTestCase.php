@@ -109,6 +109,47 @@ abstract class AdminWebTestCase extends WebTestCase
     return $user;
   }
 
+  /**
+   * role
+   *
+   * @param string $name
+   *
+   * @return Role
+   */
+  protected function role(string $name): Role
+  {
+    $role = $this->doctrine()->getRepository(Role::class)->findOneBy(['role' => $name]) ?? new Role();
+    $role->setRole($name)->setName($name);
+    $this->doctrine()->persist($role);
+    $this->doctrine()->flush();
+
+    return $role;
+  }
+
+  /**
+   * group
+   *
+   * @param string       $keyname
+   * @param list<string> $roles
+   *
+   * @return Group
+   */
+  protected function group(string $keyname, array $roles): Group
+  {
+    $group = new Group();
+    $group->setName($keyname)->setKeyname($keyname);
+    foreach ($roles as $name)
+    {
+      $role = $this->doctrine()->getRepository(Role::class)->findOneBy(['role' => $name]) ?? new Role()->setRole($name)->setName($name);
+      $this->doctrine()->persist($role);
+      $group->addRole($role);
+    }
+    $this->doctrine()->persist($group);
+    $this->doctrine()->flush();
+
+    return $group;
+  }
+
   protected function login(string $username): void
   {
     $this->client->loginUser($this->findUser($username), 'austral_admin');

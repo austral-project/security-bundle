@@ -74,7 +74,7 @@ austral_security:
         group:  App\Entity\Austral\SecurityBundle\Group
     password_reset:
         lifetime:           3600  # seconds a reset link is valid (60 minimum)
-        request_interval:   60    # seconds before a new link can be requested for the same user
+        request_interval:   60    # seconds before a new link (password reset or login link) for the same user
     two_factor:                   # see "Two-factor authentication"
         encryption_key:     '%env(default::AUSTRAL_TWO_FACTOR_KEY)%'
 ```
@@ -107,8 +107,12 @@ php bin/console austral:security:user --email=support@austral.dev --root --creat
 php bin/console austral:security:user --email=jane@austral.dev   # new password of a user
 ```
 
+An unknown email without `--create` asks for a confirmation. With `--no-interaction`, `--create` is required to create a user,
+and `--password` to create him or to change his password: the command fails without them.
+
 The login is the email (case insensitive) or the username. A disabled user cannot log in, and a user whose
-password changes or who is disabled is logged out at its next request.
+password or roles change (type, roles, groups) or who is disabled is logged out at its next request: a right is removed
+from the open sessions too.
 
 ### Password reset
 
@@ -148,6 +152,9 @@ $requester->request('austral_admin', $login, $request);
 // dispatches SecurityEvents::LOGIN_LINK_REQUESTED (LoginLinkRequestedEvent: user, URL, expiry)
 ```
 
+A user gets one link by `password_reset.request_interval`, as for the password reset (date of the last link in the cache pool
+`cache.app`). `request()` answers the same in every case: nothing tells whether a login exists.
+
 ### Two-factor authentication
 
 After the password or the login link, the user gives a second code. He chooses one method, never both:
@@ -160,7 +167,8 @@ they are shown once and each one works once, in place of the code. A trusted dev
 days. The login steps and the trusted devices are those of
 [scheb/2fa-bundle](https://github.com/scheb/2fa), installed with the bundle.
 
-Nothing changes until `SchebTwoFactorBundle` is enabled and the firewall has `two_factor`. The columns `two_factor_*` of
+Nothing changes until `SchebTwoFactorBundle` is enabled and the firewall has `two_factor`: without the bundle, the
+configuration `two_factor` has no effect. The columns `two_factor_*` of
 the users are needed in every case (see [UPGRADE-4.0](UPGRADE-4.0.md)). For the back office, follow the steps of the
 README of admin-bundle, which has the pages.
 
@@ -324,8 +332,19 @@ is loaded only when `AustralAdminBundle` is enabled; the login pages are in admi
 - **Roles**: the roles saved in the database.
 
 A user who is not root does not see the root users, does not give the type root, gives only the groups and the
-roles he has (the groups he cannot give stay on the account), and does not turn a role into another one; nobody
-disables or deletes his own account. The roles of the modules are those of 3.1 (`ROLE_SECURITY_ADMIN_USERS`,
+roles he has (those he cannot give stay on the account), and does not turn a role into another one; nobody
+disables or deletes his own account.
+
+The account of a user who has a role he does not have is protected: he does not change its email, its username, its password,
+its status, its type, its roles nor its groups, and does not delete nor duplicate it. `ROLE_USER_ACCESS`, the role of the
+type user, is left out. The fields and the actions are hidden, and the requests sent by hand are refused (403, or 422 for a
+field that is not in the form). In the same way, he does not change the roles of a group that has a role he does not have,
+does not delete nor duplicate it, and does not delete a role he does not have. "Delete all" (`truncate: true`, disabled by
+default) stops with a 403 at the first protected account or group: by batches of 100, the previous batches are deleted.
+
+A group or a role he has entirely can still be changed or deleted, also when one of its users has more rights than him.
+
+The roles of the modules are those of 3.1 (`ROLE_SECURITY_ADMIN_USERS`,
 `ROLE_SECURITY_USERS_EDIT`...).
 
 On his own page in these modules, a user has no email, username nor password field: he changes them in "my account". Only

@@ -108,6 +108,11 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
         ->setArgument('$attemptsLimit', $config['two_factor']['attempts']['limit'])
         ->setArgument('$attemptsInterval', $config['two_factor']['attempts']['interval']);
     }
+    else
+    {
+      // Its environment variables (encryption_key of the recipe) count as used: Symfony refuses the ones no service reads
+      $container->resolveEnvPlaceholders($config['two_factor']);
+    }
     if ($this->isBundleEnabled($container, 'AustralAdminBundle'))
     {
       $loader->load('bridge/admin.yaml');

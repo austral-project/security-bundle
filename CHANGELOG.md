@@ -66,6 +66,32 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Changed
 
+- **BREAKING** `User::isEqualTo()` compares the roles (type, roles and groups) with those of the login: a user whose roles
+  change is logged out at his next request, and gets his new rights when he logs in again. The sessions opened before the
+  update are read without error; the users who have roles or groups log in again once
+- `LoginListener`: a login after a change of the roles in the same request (`Security::login()`) opens a session with the new
+  roles
+- **BREAKING** Page of a user in the modules of the users and administrators: a user who is not root no longer changes the
+  email, the username nor the password of a user who has a role he does not have. The rule is checked again before the save
+  (`AbstractUserAdmin::canChangeLogin()`)
+- **BREAKING** Modules of the users and administrators: a user who is not root no longer disables, deletes nor duplicates a
+  user who has a role he does not have, nor changes his type, his roles and his groups, even the roles he could give or
+  remove. Same rule as the login (`AbstractUserAdmin::canChangeRights()`), for the form, the switch of the list, "delete",
+  "duplicate" and "delete all"; the fields and the actions are hidden. The page of the user keeps his other fields
+- **BREAKING** Module of the groups: a user who is not root no longer changes the roles of a group that has a role he does not
+  have, and no longer deletes nor duplicates it; its name can be changed
+- **BREAKING** Module of the roles: a user who is not root no longer deletes a role he does not have
+- **BREAKING** `AbstractUserAdmin` listens to `AdminEvents::DUPLICATE` and `TOGGLE`, `GroupAdmin` to `DELETE_BEFORE` and
+  `DUPLICATE`, `RoleAdmin` to `DELETE_BEFORE`: a subclass that overrides `getEvents()` keeps the events of the parent
+- **BREAKING** `austral:security:user`: an unknown email without `--create` is no longer created silently: a confirmation is
+  asked, or the command fails with `--no-interaction`. The email of a new user must be valid, and an empty `--password` is
+  refused
+- **BREAKING** `austral:security:user --no-interaction` without `--password` fails when it creates a user, or when it changes
+  neither the type nor the status of an existing one
+- **BREAKING** `LoginLinkRequester`: one link by user and by `password_reset.request_interval` (60 seconds by default), as for
+  the password reset, with the cache pool `cache.app`. The constructor takes three optional arguments, `$cache`,
+  `$requestInterval` and `$clock`
+- Dependency: psr/cache
 - **BREAKING** The column `language` of the user has 20 characters instead of 4 (`fr_FR`, `zh_Hant_TW`): a migration is needed
 - **BREAKING** The user has the columns `two_factor_*`: a migration is needed, even without the two-factor authentication
 - **BREAKING** `UserInterface` extends `TrustedDeviceInterface` of scheb/2fa-bundle (`getTrustedTokenVersion()`) and has
@@ -105,6 +131,17 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- Form of a new administrator: no type was chosen, and saving it raised an error 500. The type of the module (`admin`) is
+  chosen when the form opens, and an empty type is refused with a message
+- `AbstractUserAdmin::isRoot()` answered yes to an administrator who was giving himself the type root, with a column or a field
+  of the application that offers it: the role of the login is checked too
+- A right, a group or the type root removed from a user stayed valid in his open sessions
+- Page of a user, for a user who is not root: the field of the roles was always empty, and saving the form removed the roles
+  given directly to the user. He gives the roles he has; the others are kept, as for the groups
+- The container was not built with `two_factor.encryption_key` in an environment variable (configuration of the recipe)
+  without `SchebTwoFactorBundle`: `Environment variables "default::AUSTRAL_TWO_FACTOR_KEY" are never used`
+- `austral:security:user --no-interaction` without `--password` told that the user was created or updated: the new user had no
+  password, and the password of an existing one was not changed
 - The errors of the forms of the administration (password, current password, format of a role) are sentences, in French and in English: their translations are also in the domain `validators`, read by the constraints.
 - Translations `roles.show` and `roles.status` (actions of the errors of log-bundle), missing in the permissions of a group.
 - Passwords hashed as `password@salt`: no user created in 4.x could log in
@@ -133,7 +170,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   views (login, layout, avatar)
 - `Admin\UserAdmin`, `AdminUserAdmin`, `GroupAdmin`, `RoleAdmin`, `Resources/config/austral_admin.yaml`: moved to
   `Bridge\Admin`
-- The skeleton `security.yaml` (`Resources/config/squelette`): the firewall belongs to the application, the
+- The skeleton `security.yaml` (`Resources/config/squelette`, then `config/squelette`): the firewall belongs to the application, the
   one of the back office is documented by admin-bundle
 - Dependencies: austral/tools-bundle, ramsey/uuid, symfony/framework-bundle
 

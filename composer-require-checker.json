@@ -15,6 +15,7 @@
     "Austral\\AdminBundle\\Security\\RoleTree",
     "Austral\\AdminBundle\\Dashboard\\Action",
     "Austral\\AdminBundle\\Event\\DashboardEvent",
+    "Austral\\AdminBundle\\Module\\Module",
     "Austral\\AdminBundle\\Module\\ModuleAction",
     "Austral\\AdminBundle\\Module\\ModuleRegistry",
     "Austral\\AdminBundle\\Security\\ModuleAccess",
@@ -31,6 +32,7 @@
     "Austral\\ListBundle\\Column\\ChoicesColumn",
     "Austral\\ListBundle\\Column\\SwitchColumn",
     "Austral\\ListBundle\\Column\\ValueColumn",
+    "Austral\\ListBundle\\Mapper\\ListMapper",
     "Symfony\\Component\\Form\\FormInterface",
     "Symfony\\Component\\String\\Slugger\\AsciiSlugger",
     "Symfony\\Component\\Validator\\Constraint",
@@ -43,6 +45,7 @@
   "php-core-extensions": [
     "Core",
     "date",
+    "filter",
     "json",
     "hash",
     "pcre",

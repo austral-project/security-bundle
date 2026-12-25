@@ -25,7 +25,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * Austral User Command: creates a user or updates its password, its type and its status.
  *
- * Without --password, the password is asked (hidden): it stays out of the shell history.
+ * Without --password, the password is asked (hidden): it stays out of the shell history. Without interaction, --password is
+ * required to create a user or to change a password, and --create to create a user.
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
@@ -49,19 +50,22 @@ final class UserCommand extends Command
     $this->setDescription('Create a user or update its password')
       ->addOption('email', null, InputOption::VALUE_REQUIRED, 'Email of the user')
       ->addOption('username', 'u', InputOption::VALUE_REQUIRED, 'Username of a new user (the email by default)')
-      ->addOption('password', 'p', InputOption::VALUE_REQUIRED, 'Password (asked, hidden, when not given)')
+      ->addOption('password', 'p', InputOption::VALUE_REQUIRED, 'Password (asked, hidden, when not given; required with --no-interaction)')
       ->addOption('root', null, InputOption::VALUE_NONE, 'The user is root (all the rights)')
       ->addOption('admin', null, InputOption::VALUE_NONE, 'The user is an administrator')
-      ->addOption('create', 'c', InputOption::VALUE_NONE, 'The user must be new: an error when the email exists')
+      ->addOption('create', 'c', InputOption::VALUE_NONE, 'Create the user of this email: an error when the email exists')
       ->addOption('if-not-exist', null, InputOption::VALUE_NONE, 'With --create: do nothing when the email exists')
       ->addOption('disabled', 'd', InputOption::VALUE_NONE, 'Disable the user (enabled otherwise)')
       ->setHelp(<<<'HELP'
-        The <info>%command.name%</info> command creates the user of an email, or updates its password:
+        The <info>%command.name%</info> command creates the user of an email (<comment>--create</comment>), or updates its password:
 
           <info>php %command.full_name% --email=support@austral.dev --root --create</info>
           <info>php %command.full_name% --email=support@austral.dev</info>
 
-        Without <comment>--password</comment>, the password is asked and not displayed.
+        Without <comment>--password</comment>, the password is asked and not displayed. With <comment>--no-interaction</comment>, it is
+        required to create a user, and the password of an existing user is not changed without it.
+
+        Without <comment>--create</comment>, an unknown email is an error, or a confirmation when the command is interactive.
         HELP);
   }
 
@@ -102,9 +106,36 @@ final class UserCommand extends Command
 
       return self::FAILURE;
     }
+    if (null === $user && false === filter_var($email, \FILTER_VALIDATE_EMAIL))
+    {
+      $io->error("The email {$email} is not valid.");
+
+      return self::INVALID;
+    }
+    if (null === $user && !$create)
+    {
+      if (!$input->isInteractive())
+      {
+        $io->error("The user {$email} does not exist: add --create to create it.");
+
+        return self::FAILURE;
+      }
+      if (!$io->confirm("The user {$email} does not exist. Create it?", false))
+      {
+        $io->warning('No user is created.');
+
+        return self::FAILURE;
+      }
+    }
 
     $password = $input->getOption('password');
-    if (!\is_string($password))
+    if ('' === $password)
+    {
+      $io->error('The password cannot be empty.');
+
+      return self::INVALID;
+    }
+    if (!\is_string($password) && $input->isInteractive())
     {
       $question = new Question('Password')
         ->setHidden(true)
@@ -123,6 +154,12 @@ final class UserCommand extends Command
     $created = null === $user;
     if (null === $user)
     {
+      if (!\is_string($password))
+      {
+        $io->error('The option --password is required to create a user without interaction.');
+
+        return self::INVALID;
+      }
       $username = $input->getOption('username');
       $user = $this->users->create([
         'username' => \is_string($username) && '' !== $username ? $username : $email,
@@ -131,7 +168,8 @@ final class UserCommand extends Command
         'lastname' => 'Lastname',
       ]);
     }
-    $user->setPlainPassword((string) $password);
+    $type = $user->getTypeUser();
+    $active = $user->getIsActive();
     if ($input->getOption('root'))
     {
       $user->setTypeUser(UserInterface::USER_TYPE_ROOT);
@@ -141,9 +179,47 @@ final class UserCommand extends Command
       $user->setTypeUser(UserInterface::USER_TYPE_ADMIN);
     }
     $user->setIsActive(!$input->getOption('disabled'));
+    if (!\is_string($password))
+    {
+      $changed = $type !== $user->getTypeUser() || $active !== $user->getIsActive();
+
+      return $this->updateWithoutPassword($io, $user, $changed, $input->getOption('root') || $input->getOption('admin') || $input->getOption('disabled'));
+    }
+    $user->setPlainPassword($password);
     $this->users->updateUser($user);
 
     $io->success(\sprintf('The user %s is %s.', $email, $created ? 'created' : 'updated'));
+
+    return self::SUCCESS;
+  }
+
+  /**
+   * updateWithoutPassword
+   * Without interaction and without --password: only the type and the status of an existing user are saved.
+   *
+   * @param SymfonyStyle  $io
+   * @param UserInterface $user
+   * @param bool          $changed   The type or the status changes
+   * @param bool          $requested --root, --admin or --disabled is given
+   *
+   * @return int
+   */
+  private function updateWithoutPassword(SymfonyStyle $io, UserInterface $user, bool $changed, bool $requested): int
+  {
+    if (!$changed && $requested)
+    {
+      $io->success("The user {$user->getEmail()} is already up to date.");
+
+      return self::SUCCESS;
+    }
+    if (!$changed)
+    {
+      $io->error("Nothing changes for the user {$user->getEmail()}: the option --password is required to change its password without interaction.");
+
+      return self::INVALID;
+    }
+    $this->users->updateUser($user);
+    $io->success("The user {$user->getEmail()} is updated, its password is not changed.");
 
     return self::SUCCESS;
   }

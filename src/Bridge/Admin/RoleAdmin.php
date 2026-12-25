@@ -18,6 +18,7 @@ use Austral\AdminBundle\Event\AdminEvents;
 use Austral\AdminBundle\Event\FilterAdminEvent;
 use Austral\AdminBundle\Event\FormAdminEvent;
 use Austral\AdminBundle\Event\ListAdminEvent;
+use Austral\AdminBundle\Event\ObjectAdminEvent;
 use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\FilterBundle\Filter\SearchFilter;
 use Austral\FormBundle\Field\TextField;
@@ -33,12 +34,14 @@ use Symfony\Component\Validator\Constraints\Regex;
  *
  * Module security/roles: the roles saved in the database (those of the modules are created by the groups and
  * the command austral:admin:roles). A user writes only a role he has: he cannot turn a role of his groups into
- * another one.
+ * another one, nor delete a role he does not have (it would be removed from the users who have it).
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
 class RoleAdmin extends Admin
 {
+  use RowActionsTrait;
+
   /**
    * @param AuthorizationCheckerInterface $authorizationChecker
    */
@@ -51,7 +54,10 @@ class RoleAdmin extends Admin
    */
   public function getEvents(): array
   {
-    return [AdminEvents::FORM_SAVE_BEFORE => 'formSaveBefore'];
+    return [
+      AdminEvents::FORM_SAVE_BEFORE => 'formSaveBefore',
+      AdminEvents::DELETE_BEFORE => 'deleteBefore',
+    ];
   }
 
   /**
@@ -77,6 +83,7 @@ class RoleAdmin extends Admin
     $event->getMapper()
       ->add(new ValueColumn('name'))
       ->add(new ValueColumn('role'));
+    $this->restrictRowActions($event->getMapper(), fn (object|array|null $role = null): bool => $role instanceof RoleInterface && $this->authorizationChecker->isGranted($role->getRole()));
   }
 
   /**
@@ -118,6 +125,24 @@ class RoleAdmin extends Admin
     if ($role instanceof RoleInterface && !$this->authorizationChecker->isGranted($role->getRole()))
     {
       throw new AccessDeniedException(\sprintf('You cannot give the role "%s": you do not have it.', $role->getRole()));
+    }
+  }
+
+  /**
+   * deleteBefore
+   *
+   * @param ObjectAdminEvent $event
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when the user does not have the role
+   */
+  protected function deleteBefore(ObjectAdminEvent $event): void
+  {
+    $role = $event->getObject();
+    if ($role instanceof RoleInterface && !$this->authorizationChecker->isGranted($role->getRole()))
+    {
+      throw new AccessDeniedException(\sprintf('You cannot delete the role "%s": you do not have it.', $role->getRole()));
     }
   }
 }

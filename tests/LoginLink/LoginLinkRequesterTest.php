@@ -19,6 +19,8 @@ use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Austral\SecurityBundle\Tests\Fixtures\FakeLoginLinkHandler;
 use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -84,5 +86,50 @@ final class LoginLinkRequesterTest extends TestCase
     $requester = new LoginLinkRequester($this->kit->users, $this->kit->dispatcher, new ServiceLocator([]));
 
     self::assertFalse($requester->isEnabled('austral_admin'));
+  }
+
+  /**
+   * testOneLinkByInterval
+   *
+   * @return void
+   */
+  public function testOneLinkByInterval(): void
+  {
+    $this->kit->user('jane@austral.dev', 'secret', 'jane');
+    $this->kit->user('john@austral.dev');
+    $clock = new MockClock('2026-12-24 10:00:00');
+    $handlers = new ServiceLocator([
+      'austral_admin' => fn (): FakeLoginLinkHandler => $this->handler,
+      'main' => fn (): FakeLoginLinkHandler => $this->handler,
+    ]);
+    $requester = new LoginLinkRequester($this->kit->users, $this->kit->dispatcher, $handlers, new ArrayAdapter(clock: $clock), 60, $clock);
+
+    $requester->request('austral_admin', 'jane@austral.dev');
+    $clock->sleep(59);
+    $requester->request('austral_admin', 'jane@austral.dev');
+    $requester->request('main', 'jane');
+    self::assertCount(1, $this->requested, 'One link by user, whatever the login and the firewall.');
+
+    $requester->request('austral_admin', 'john@austral.dev');
+    self::assertCount(2, $this->requested, 'Another user is not limited.');
+
+    $clock->sleep(1);
+    $requester->request('austral_admin', 'jane@austral.dev');
+    self::assertCount(3, $this->requested);
+  }
+
+  /**
+   * testNoInterval
+   *
+   * @return void
+   */
+  public function testNoInterval(): void
+  {
+    $this->kit->user('jane@austral.dev');
+    $requester = new LoginLinkRequester($this->kit->users, $this->kit->dispatcher, new ServiceLocator(['main' => fn (): FakeLoginLinkHandler => $this->handler]), new ArrayAdapter(), 0);
+
+    $requester->request('main', 'jane@austral.dev');
+    $requester->request('main', 'jane@austral.dev');
+    self::assertCount(2, $this->requested);
   }
 }

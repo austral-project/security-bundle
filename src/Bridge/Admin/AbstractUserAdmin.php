@@ -20,6 +20,7 @@ use Austral\AdminBundle\Event\FormAdminEvent;
 use Austral\AdminBundle\Event\ListAdminEvent;
 use Austral\AdminBundle\Event\ObjectAdminEvent;
 use Austral\AdminBundle\Event\QueryAdminEvent;
+use Austral\AdminBundle\Module\Module;
 use Austral\AdminBundle\Page\EntityQuery;
 use Austral\AdminBundle\Page\FormAction;
 use Austral\AdminBundle\Routing\AdminRouteLoader;
@@ -37,6 +38,7 @@ use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\PersistentCollection;
 use Doctrine\ORM\QueryBuilder;
@@ -52,13 +54,16 @@ use Symfony\Component\Validator\Constraints\Regex;
  * Austral Abstract User Admin.
  *
  * Common part of the users and the administrators. A user who is not root does not see, change or give the type
- * root, and gives only the groups whose roles he has; nobody deletes or disables his own account here,
- * nor changes his own login and password ("my account").
+ * root and gives only the roles and the groups whose roles he has. The account of a user who has a role he does not have is
+ * protected: he does not change its login, its password, its status, its type, its roles nor its groups, and does not delete
+ * nor duplicate it. Nobody deletes or disables his own account here, nor changes his own login and password ("my account").
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
 abstract class AbstractUserAdmin extends Admin
 {
+  use RowActionsTrait;
+
   /**
    * @param TokenStorageInterface         $tokenStorage
    * @param AuthorizationCheckerInterface $authorizationChecker
@@ -87,6 +92,8 @@ abstract class AbstractUserAdmin extends Admin
     return [
       AdminEvents::FORM_SAVE_BEFORE => 'formSaveBefore',
       AdminEvents::DELETE_BEFORE => 'deleteBefore',
+      AdminEvents::DUPLICATE => 'duplicateBefore',
+      AdminEvents::TOGGLE => 'toggleBefore',
     ];
   }
 
@@ -134,8 +141,9 @@ abstract class AbstractUserAdmin extends Admin
       ->add(new SwitchColumn('isActive', [
         'label' => 'fields.enabled.entitled',
         'url' => $toggle['url'],
-        'granted' => static fn (object|array|null $user = null): bool => $user instanceof UserInterface && $user->getId() !== $current?->getId() && $toggle['granted']($user),
+        'granted' => fn (object|array|null $user = null): bool => $user instanceof UserInterface && $user->getId() !== $current?->getId() && $toggle['granted']($user) && $this->canChangeRights($user),
       ]));
+    $this->restrictRowActions($event->getMapper(), fn (object|array|null $user = null): bool => $user instanceof UserInterface && $this->canChangeRights($user));
   }
 
   /**
@@ -162,7 +170,13 @@ abstract class AbstractUserAdmin extends Admin
     {
       return;
     }
+    // The type of the module is chosen in the form of a new user
+    if ($event->isCreate() && !$this->isTypeAllowed($user->getTypeUser()))
+    {
+      $user->setTypeUser($this->defaultType());
+    }
     $self = $user->getId() === $this->currentUser()?->getId();
+    $canChangeRights = $event->isCreate() || $this->canChangeRights($user);
     $languages = [];
     foreach ($this->languages as $language)
     {
@@ -183,7 +197,7 @@ abstract class AbstractUserAdmin extends Admin
           'colorChecked' => 'var(--others-info-succes-sg)',
           'colorHover' => 'var(--others-info-succes-sg)',
         ]],
-      ], ['label' => 'fields.enabled.entitled', 'visible' => !$self]))
+      ], ['label' => 'fields.enabled.entitled', 'visible' => !$self && $canChangeRights]))
       ->add(SelectField::create('language', $languages));
 
     $mapper->addFieldset('generalInformation', 'fieldset.generalInformation')
@@ -200,39 +214,46 @@ abstract class AbstractUserAdmin extends Admin
     // His own login and password are changed in "my account", which asks for the current password
     if (!$self)
     {
+      $canChangeLogin = $event->isCreate() || $this->canChangeLogin($user);
+      $username = $this->requiredText();
+      $username['form_options']['disabled'] = !$canChangeLogin;
       $email = $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5)]);
-      $email['form_options']['disabled'] = !$this->canChangeEmail($user);
+      $email['form_options']['disabled'] = !$canChangeLogin || !$this->canChangeEmail($user);
       $mapper->addFieldset('password', 'fieldset.connexionInformation')
         ->addGroup('login')
-          ->add(TextField::create('username', $this->requiredText()))
+          ->add(TextField::create('username', $username))
           ->add(TextField::create('email', $email))
         ->end()
         ->add(PasswordField::create('plainPassword', [
           'auto_constraints' => false,
           'required' => $event->isCreate(),
           'constraints' => $constraints,
+          'visible' => $canChangeLogin,
         ]));
     }
 
-    $permissions = $mapper->addFieldset('permissions', 'fieldset.permissions');
-    $permissions->add(EntityField::create('securityRoles', $this->roleClass, [
-      'form_options' => [
-        'multiple' => true,
-        'expanded' => false,
-        'by_reference' => false,
-        'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('r')->orderBy('r.name', 'ASC'),
-        'choice_filter' => fn (?RoleInterface $role): bool => null === $role || $this->canGiveRole($role),
-      ],
-    ]));
-    $permissions->add(EntityField::create('groups', $this->groupClass, [
-      'form_options' => [
-        'multiple' => true,
-        'expanded' => false,
-        'by_reference' => false,
-        'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')->orderBy('g.name', 'ASC'),
-        'choice_filter' => fn (?GroupInterface $group): bool => null === $group || $this->canGiveGroup($group),
-      ],
-    ]));
+    if ($canChangeRights)
+    {
+      $permissions = $mapper->addFieldset('permissions', 'fieldset.permissions');
+      $permissions->add(EntityField::create('securityRoles', $this->roleClass, [
+        'form_options' => [
+          'multiple' => true,
+          'expanded' => false,
+          'by_reference' => false,
+          'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('r')->orderBy('r.name', 'ASC'),
+          'choice_filter' => fn (?RoleInterface $role): bool => null === $role || $this->canGiveRole($role),
+        ],
+      ]));
+      $permissions->add(EntityField::create('groups', $this->groupClass, [
+        'form_options' => [
+          'multiple' => true,
+          'expanded' => false,
+          'by_reference' => false,
+          'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')->orderBy('g.name', 'ASC'),
+          'choice_filter' => fn (?GroupInterface $group): bool => null === $group || $this->canGiveGroup($group),
+        ],
+      ]));
+    }
 
     $this->configureTypeFields($event);
     $this->configureTwoFactorAction($event, $user);
@@ -285,16 +306,28 @@ abstract class AbstractUserAdmin extends Admin
     {
       return;
     }
-    $this->checkLogin($event, $user);
     if ($event->isCreate() || !$this->isTypeAllowed($user->getTypeUser()))
     {
       $user->setTypeUser($this->isTypeAllowed($user->getTypeUser()) ? $user->getTypeUser() : $this->defaultType());
     }
-    if (UserInterface::USER_TYPE_ROOT === $user->getTypeUser() && !$this->isRoot())
+    $this->checkType($user);
+    // The roles and the groups the user cannot give are not in the form: the ones the account had are given back.
+    $roles = $user->getSecurityRoles();
+    $originals = $roles instanceof PersistentCollection ? array_filter($roles->getSnapshot(), static fn (mixed $role): bool => $role instanceof RoleInterface) : [];
+    foreach ($originals as $original)
     {
-      throw new AccessDeniedException('Only a root user gives the type root.');
+      if (!$this->canGiveRole($original) && !$roles->contains($original))
+      {
+        $user->addSecurityRole($original);
+      }
     }
-    // The groups the user cannot give are not in the form: the ones the account had are given back.
+    foreach ($roles->toArray() as $role)
+    {
+      if (!$this->canGiveRole($role) && !\in_array($role, $originals, true))
+      {
+        throw new AccessDeniedException(\sprintf('You cannot give the role "%s": you do not have it.', $role->getRole()));
+      }
+    }
     $groups = $user->getGroups();
     $originals = $groups instanceof PersistentCollection ? array_filter($groups->getSnapshot(), static fn (mixed $group): bool => $group instanceof GroupInterface) : [];
     foreach ($originals as $original)
@@ -311,6 +344,71 @@ abstract class AbstractUserAdmin extends Admin
         throw new AccessDeniedException(\sprintf('The group "%s" has roles you do not have.', $group->getKeyname()));
       }
     }
+    // After the roles and the groups given back: they decide who changes the login
+    $this->checkLogin($event, $user);
+    if (!$event->isCreate())
+    {
+      $this->checkRights($event->getModule(), $user);
+    }
+  }
+
+  /**
+   * checkType
+   *
+   * @param UserInterface $user
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when a user who is not root gives the type root
+   */
+  protected function checkType(UserInterface $user): void
+  {
+    if (UserInterface::USER_TYPE_ROOT === $user->getTypeUser() && !$this->isRoot())
+    {
+      throw new AccessDeniedException('Only a root user gives the type root.');
+    }
+  }
+
+  /**
+   * checkRights
+   * The status, the type, the roles and the groups of an existing user, compared with those of the database: whatever the
+   * form or the column that changes them.
+   *
+   * @param Module        $module
+   * @param UserInterface $user
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when they change and the user has a role the current user does not have
+   */
+  protected function checkRights(Module $module, UserInterface $user): void
+  {
+    $original = $module->getEntityManager()->getDoctrineEntityManager()->getUnitOfWork()->getOriginalEntityData($user);
+    $originalType = $original['typeUser'] ?? UserInterface::USER_TYPE_USER;
+    $isChanged = ($original['isActive'] ?? null) !== $user->getIsActive()
+      || $originalType !== $user->getTypeUser()
+      || $this->isCollectionChanged($user->getSecurityRoles())
+      || $this->isCollectionChanged($user->getGroups());
+    if ($isChanged && ((UserInterface::USER_TYPE_ROOT === $originalType && !$this->isRoot()) || !$this->canChangeRights($user)))
+    {
+      throw new AccessDeniedException('You cannot change the status, the type, the roles and the groups of a user who has roles you do not have.');
+    }
+  }
+
+  /**
+   * isCollectionChanged
+   *
+   * @param Collection<int, covariant object> $collection Roles or groups of a user
+   *
+   * @return bool True when the collection is not the one of the database, in any order
+   */
+  protected function isCollectionChanged(Collection $collection): bool
+  {
+    // Before the snapshot: a collection not read yet has an empty one
+    $current = $collection->toArray();
+    $original = $collection instanceof PersistentCollection ? $collection->getSnapshot() : [];
+
+    return \count($current) !== \count($original) || !array_all($current, static fn (object $object): bool => \in_array($object, $original, true));
   }
 
   /**
@@ -323,8 +421,9 @@ abstract class AbstractUserAdmin extends Admin
    *
    * @return void
    *
-   * @throws AccessDeniedException when the user changes his own login here, or the email of a user who receives his
-   *                               two-factor codes by email without being root
+   * @throws AccessDeniedException when the user changes his own login here, the login of a user who has a role he does not
+   *                               have, or the email of a user who receives his two-factor codes by email without being
+   *                               root
    */
   protected function checkLogin(FormAdminEvent $event, UserInterface $user): void
   {
@@ -334,15 +433,59 @@ abstract class AbstractUserAdmin extends Admin
     }
     $original = $event->getModule()->getEntityManager()->getDoctrineEntityManager()->getUnitOfWork()->getOriginalEntityData($user);
     $emailChanged = ($original['email'] ?? null) !== $user->getEmail();
-    if ($user->getId() === $this->currentUser()?->getId()
-      && ($emailChanged || ($original['username'] ?? null) !== $user->getUsername() || !\in_array($user->getPlainPassword(), [null, ''], true)))
+    $loginChanged = $emailChanged || ($original['username'] ?? null) !== $user->getUsername() || !\in_array($user->getPlainPassword(), [null, ''], true);
+    if ($loginChanged && $user->getId() === $this->currentUser()?->getId())
     {
       throw new AccessDeniedException('You change your own login and password in "my account".');
+    }
+    if ($loginChanged && !$this->canChangeLogin($user))
+    {
+      throw new AccessDeniedException('You cannot change the login and the password of a user who has roles you do not have.');
     }
     if ($emailChanged && !$this->canChangeEmail($user))
     {
       throw new AccessDeniedException('Only a root user changes the email that receives the two-factor codes of a user.');
     }
+  }
+
+  /**
+   * canChangeLogin
+   * The email, the username and the password of a user give his account: they are changed by a user who has all his roles.
+   * ROLE_USER_ACCESS, the role of the type user, is left out: an administrator does not have it and manages the users.
+   *
+   * @param UserInterface $user
+   *
+   * @return bool
+   */
+  protected function canChangeLogin(UserInterface $user): bool
+  {
+    if ($this->isRoot())
+    {
+      return true;
+    }
+    foreach ($user->getRoles() as $role)
+    {
+      if (UserInterface::ROLE_USER_ACCESS !== $role && !$this->authorizationChecker->isGranted($role))
+      {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * canChangeRights
+   * The status, the type, the roles, the groups and the account itself: the rule of canChangeLogin(), except for his own
+   * account, which has its own rules.
+   *
+   * @param UserInterface $user
+   *
+   * @return bool
+   */
+  protected function canChangeRights(UserInterface $user): bool
+  {
+    return $user->getId() === $this->currentUser()?->getId() || $this->canChangeLogin($user);
   }
 
   /**
@@ -358,9 +501,14 @@ abstract class AbstractUserAdmin extends Admin
   }
 
   /**
+   * deleteBefore
+   * Also called for each user by "delete all" (option truncate of the module).
+   *
    * @param ObjectAdminEvent $event
    *
    * @return void
+   *
+   * @throws AccessDeniedException when the user deletes his own account or a user who has a role he does not have
    */
   protected function deleteBefore(ObjectAdminEvent $event): void
   {
@@ -368,6 +516,47 @@ abstract class AbstractUserAdmin extends Admin
     if ($user instanceof UserInterface && $user->getId() === $this->currentUser()?->getId())
     {
       throw new AccessDeniedException('You cannot delete your own account.');
+    }
+    if ($user instanceof UserInterface && !$this->canChangeRights($user))
+    {
+      throw new AccessDeniedException('You cannot delete a user who has roles you do not have.');
+    }
+  }
+
+  /**
+   * duplicateBefore
+   * The copy has the password, the roles and the groups of the user.
+   *
+   * @param ObjectAdminEvent $event
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when the user copied has a role the current user does not have
+   */
+  protected function duplicateBefore(ObjectAdminEvent $event): void
+  {
+    $source = $event->getSource();
+    if ($source instanceof UserInterface && !$this->canChangeRights($source))
+    {
+      throw new AccessDeniedException('You cannot duplicate a user who has roles you do not have.');
+    }
+  }
+
+  /**
+   * toggleBefore
+   * Any column changed from the list, also one added by the application.
+   *
+   * @param ObjectAdminEvent $event
+   *
+   * @return void
+   */
+  protected function toggleBefore(ObjectAdminEvent $event): void
+  {
+    $user = $event->getObject();
+    if ($user instanceof UserInterface)
+    {
+      $this->checkType($user);
+      $this->checkRights($event->getModule(), $user);
     }
   }
 
@@ -392,11 +581,16 @@ abstract class AbstractUserAdmin extends Admin
   }
 
   /**
+   * isRoot
+   * The role of the login too: when a user changes his own account, the user of the session already has the type being
+   * saved.
+   *
    * @return bool
    */
   protected function isRoot(): bool
   {
-    return true === $this->currentUser()?->isSuperAdmin();
+    return true === $this->currentUser()?->isSuperAdmin()
+      && \in_array(UserInterface::ROLE_ROOT, $this->tokenStorage->getToken()?->getRoleNames() ?? [], true);
   }
 
   /**
@@ -424,7 +618,7 @@ abstract class AbstractUserAdmin extends Admin
   }
 
   /**
-   * A role is given by a user who has all its roles.
+   * A role is given by a user who has it.
    *
    * @param RoleInterface $role
    *
@@ -436,7 +630,7 @@ abstract class AbstractUserAdmin extends Admin
     {
       return true;
     }
-    if (!$this->authorizationChecker->isGranted($role))
+    if (!$this->authorizationChecker->isGranted($role->getRole()))
     {
       return false;
     }

@@ -34,8 +34,8 @@ use Symfony\Component\Uid\Uuid;
  *
  * Mapped superclass of the user of the application (App\Entity\Austral\SecurityBundle\User).
  *
- * In the session, the user keeps only its id, its identifiers, its type, its status and a fingerprint of
- * its password: isEqualTo() logs the user out when its password or its two-factor method changes, or when it is
+ * In the session, the user keeps only its id, its identifiers, its type, its status, its roles and a fingerprint of
+ * its password: isEqualTo() logs the user out when its password, its roles or its two-factor method change, or when it is
  * disabled. Only the version of the two-factor columns is in the session; only TwoFactorStorage writes them.
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
@@ -252,6 +252,14 @@ abstract class User extends Entity implements UserInterface, CropperInterface
    */
   private ?string $passwordFingerprint = null;
 
+  /**
+   * Roles of the login, read from the session (the associations are not stored there) and given by isEqualTo() to the user
+   * reloaded from the database.
+   *
+   * @var list<string>|null
+   */
+  private ?array $rolesInSession = null;
+
   public function __construct()
   {
     parent::__construct();
@@ -307,6 +315,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
       'isActive' => $this->isActive,
       'passwordFingerprint' => $this->fingerprint($this->password),
       'twoFactorVersion' => $this->twoFactorVersion,
+      'roles' => $this->rolesInSession ?? $this->getRoles(),
     ];
   }
 
@@ -325,12 +334,16 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     $this->passwordFingerprint = isset($data['passwordFingerprint']) ? (string) $data['passwordFingerprint'] : null;
     // Not in the sessions opened before this column: 0, the version of a user who never enabled a method
     $this->twoFactorVersion = (int) ($data['twoFactorVersion'] ?? 0);
+    // Not in the sessions opened before the roles were kept: the role of the type, a user who has others logs in again
+    $this->rolesInSession = \is_array($data['roles'] ?? null) ? array_values(array_filter($data['roles'], \is_string(...))) : [$this->typeRole()];
     $this->securityRoles = new ArrayCollection();
     $this->groups = new ArrayCollection();
   }
 
   /**
-   * Same user, same identifier, same password, same two-factor version and still active: otherwise the user is logged out.
+   * Same user, same identifier, same password, same roles (in any order), same two-factor version and still active:
+   * otherwise the user is logged out. Symfony keeps the roles of the login in the session: a role given or removed needs a
+   * new login.
    *
    * @param SymfonyUserInterface $user The user reloaded from the database
    *
@@ -343,11 +356,47 @@ abstract class User extends Entity implements UserInterface, CropperInterface
       return false;
     }
 
-    return $user->getId() === $this->id
+    $isEqual = $user->getId() === $this->id
       && $user->getUserIdentifier() === $this->getUserIdentifier()
       && $user->getIsActive()
       && $user->getTrustedTokenVersion() === $this->twoFactorVersion
+      && $this->hasSameRoles($user)
       && hash_equals($this->passwordFingerprint ?? $this->fingerprint($this->password), $this->fingerprint($user->getPassword()));
+    // The session keeps the roles of the login: a user who removes his own right during this request is logged out too
+    if ($isEqual && $user instanceof self)
+    {
+      $user->rolesInSession = $this->rolesInSession;
+    }
+
+    return $isEqual;
+  }
+
+  /**
+   * renewSessionRoles
+   * The next session is written with the current roles: called by LoginListener at each login.
+   *
+   * @return void
+   */
+  public function renewSessionRoles(): void
+  {
+    $this->rolesInSession = null;
+  }
+
+  /**
+   * hasSameRoles
+   *
+   * @param UserInterface $user The user reloaded from the database
+   *
+   * @return bool
+   */
+  private function hasSameRoles(UserInterface $user): bool
+  {
+    $roles = array_unique($this->rolesInSession ?? $this->getRoles());
+    $current = array_unique($user->getRoles());
+    sort($roles);
+    sort($current);
+
+    return $roles === $current;
   }
 
   /**
@@ -395,12 +444,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
    */
   public function getRoles(): array
   {
-    $roles = [match ($this->getTypeUser())
-    {
-      self::USER_TYPE_ROOT => self::ROLE_ROOT,
-      self::USER_TYPE_ADMIN => self::ROLE_ADMIN_ACCESS,
-      default => self::ROLE_USER_ACCESS,
-    }];
+    $roles = [$this->typeRole()];
     foreach ($this->securityRoles as $securityRole)
     {
       $roles[] = $securityRole->getRole();
@@ -414,6 +458,21 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     }
 
     return array_values(array_unique($roles));
+  }
+
+  /**
+   * typeRole
+   *
+   * @return string Role of the type of user
+   */
+  private function typeRole(): string
+  {
+    return match ($this->getTypeUser())
+    {
+      self::USER_TYPE_ROOT => self::ROLE_ROOT,
+      self::USER_TYPE_ADMIN => self::ROLE_ADMIN_ACCESS,
+      default => self::ROLE_USER_ACCESS,
+    };
   }
 
   public function addSecurityRole(RoleInterface $role): self

@@ -49,7 +49,7 @@ final class UserCommandTest extends TestCase
   public function testThePasswordIsAskedHidden(): void
   {
     $this->tester->setInputs(['secret']);
-    $status = $this->tester->execute(['--email' => 'jane@austral.dev', '--username' => 'jane', '--admin' => true], ['interactive' => true]);
+    $status = $this->tester->execute(['--email' => 'jane@austral.dev', '--username' => 'jane', '--admin' => true, '--create' => true], ['interactive' => true]);
 
     self::assertSame(Command::SUCCESS, $status, $this->tester->getDisplay());
     self::assertStringNotContainsString('secret', $this->tester->getDisplay());
@@ -104,6 +104,96 @@ final class UserCommandTest extends TestCase
     $this->tester->setInputs(['', '', '']);
     $this->expectException(\InvalidArgumentException::class);
     $this->expectExceptionMessage('The password cannot be empty.');
-    $this->tester->execute(['--email' => 'jane@austral.dev'], ['interactive' => true]);
+    $this->tester->execute(['--email' => 'jane@austral.dev', '--create' => true], ['interactive' => true]);
+  }
+
+  /**
+   * testAUserIsNotCreatedWithoutPassword
+   * Without interaction, nobody gives the password.
+   *
+   * @return void
+   */
+  public function testAUserIsNotCreatedWithoutPassword(): void
+  {
+    self::assertSame(Command::INVALID, $this->tester->execute(['--email' => 'jane@austral.dev', '--create' => true], ['interactive' => false]));
+    self::assertStringContainsString('--password is required', $this->tester->getDisplay());
+    self::assertSame(Command::INVALID, $this->tester->execute(['--email' => 'jane@austral.dev', '--create' => true, '--password' => ''], ['interactive' => false]));
+    self::assertStringContainsString('The password cannot be empty.', $this->tester->getDisplay());
+    self::assertNull($this->kit->users->retrieveByEmail('jane@austral.dev'));
+  }
+
+  /**
+   * testAnUpdateThatChangesNothing
+   *
+   * @return void
+   */
+  public function testAnUpdateThatChangesNothing(): void
+  {
+    $this->kit->user('jane@austral.dev', 'old');
+
+    self::assertSame(Command::INVALID, $this->tester->execute(['--email' => 'jane@austral.dev'], ['interactive' => false]));
+    self::assertStringContainsString('Nothing changes', $this->tester->getDisplay());
+    self::assertStringNotContainsString('is updated', $this->tester->getDisplay());
+  }
+
+  /**
+   * testTheTypeAndTheStatusAreUpdatedWithoutPassword
+   *
+   * @return void
+   */
+  public function testTheTypeAndTheStatusAreUpdatedWithoutPassword(): void
+  {
+    $jane = $this->kit->user('jane@austral.dev', 'old');
+
+    self::assertSame(Command::SUCCESS, $this->tester->execute(['--email' => 'jane@austral.dev', '--admin' => true, '--disabled' => true], ['interactive' => false]));
+    self::assertStringContainsString('its password is not changed', $this->tester->getDisplay());
+    $this->kit->clear();
+    $user = $this->kit->users->retrieveUserById($jane->getId());
+    self::assertNotNull($user);
+    self::assertTrue($user->isAdmin());
+    self::assertFalse($user->getIsActive());
+    self::assertTrue($this->kit->hasher->isPasswordValid($user, 'old'));
+
+    self::assertSame(Command::SUCCESS, $this->tester->execute(['--email' => 'jane@austral.dev', '--admin' => true, '--disabled' => true], ['interactive' => false]), 'A script can run twice.');
+    self::assertStringContainsString('already up to date', $this->tester->getDisplay());
+
+    self::assertSame(Command::SUCCESS, $this->tester->execute(['--email' => 'jane@austral.dev'], ['interactive' => false]));
+    $this->kit->clear();
+    self::assertTrue($this->kit->users->retrieveUserById($jane->getId())?->getIsActive(), 'Enabled without --disabled.');
+  }
+
+  /**
+   * testAnUnknownEmailWithoutCreate
+   *
+   * @return void
+   */
+  public function testAnUnknownEmailWithoutCreate(): void
+  {
+    self::assertSame(Command::FAILURE, $this->tester->execute(['--email' => 'jnae@austral.dev', '--password' => 'secret'], ['interactive' => false]));
+    self::assertStringContainsString('add --create', $this->tester->getDisplay());
+
+    $this->tester->setInputs(['']);
+    self::assertSame(Command::FAILURE, $this->tester->execute(['--email' => 'jnae@austral.dev', '--password' => 'secret'], ['interactive' => true]));
+    self::assertStringContainsString('No user is created.', $this->tester->getDisplay());
+    self::assertNull($this->kit->users->retrieveByEmail('jnae@austral.dev'), 'No by default.');
+
+    $this->tester->setInputs(['yes']);
+    self::assertSame(Command::SUCCESS, $this->tester->execute(['--email' => 'jane@austral.dev', '--password' => 'secret'], ['interactive' => true]));
+    self::assertNotNull($this->kit->users->retrieveByEmail('jane@austral.dev'));
+  }
+
+  /**
+   * testAnInvalidEmailIsRefused
+   *
+   * @return void
+   */
+  public function testAnInvalidEmailIsRefused(): void
+  {
+    self::assertSame(Command::INVALID, $this->tester->execute(['--email' => 'not-an-email', '--password' => 'secret', '--create' => true]));
+    self::assertStringContainsString('is not valid', $this->tester->getDisplay());
+    self::assertNull($this->kit->users->retrieveByEmail('not-an-email'));
+
+    $this->kit->user('old-login', 'old');
+    self::assertSame(Command::SUCCESS, $this->tester->execute(['--email' => 'old-login', '--password' => 'new']), 'An account that already exists is still updated.');
   }
 }

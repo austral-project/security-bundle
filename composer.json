@@ -27,6 +27,7 @@
     "doctrine/dbal": "^4.0",
     "doctrine/orm": "^3.7",
     "lcobucci/jwt": "^5.0",
+    "psr/cache": "^2.0 || ^3.0",
     "psr/clock": "^1.0",
     "psr/container": "^1.1 || ^2.0",
     "psr/log": "^3.0",
@@ -64,7 +65,7 @@
   },
   "suggest": {
     "austral/admin-bundle": "For the modules of the users, administrators, groups and roles in the back office (Bridge/Admin)",
-    "symfony/rate-limiter": "For login_throttling in the firewall of the skeleton security.yaml"
+    "symfony/rate-limiter": "For login_throttling in the firewall of security.yaml"
   },
   "config": {
     "sort-packages": true

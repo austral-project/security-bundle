@@ -18,6 +18,7 @@ use Austral\AdminBundle\Event\AdminEvents;
 use Austral\AdminBundle\Event\FilterAdminEvent;
 use Austral\AdminBundle\Event\FormAdminEvent;
 use Austral\AdminBundle\Event\ListAdminEvent;
+use Austral\AdminBundle\Event\ObjectAdminEvent;
 use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\AdminBundle\Security\RoleTree;
 use Austral\FilterBundle\Filter\SearchFilter;
@@ -26,8 +27,11 @@ use Austral\FormBundle\Field\TextField;
 use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
+use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\EntityManager\RoleEntityManager;
+use Doctrine\ORM\PersistentCollection;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\String\Slugger\AsciiSlugger;
 use Symfony\Component\Validator\Constraints\NotBlank;
 
@@ -36,12 +40,15 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  *
  * Module security/groups: a group gives roles to its users. The roles of the modules are switches, by module, in
  * the order of the navigation; a role missing in the database is created when it is given. A user gives only the
- * roles he has (a root user has them all).
+ * roles he has (a root user has them all). A group that has a role he does not have is protected: he does not change its
+ * roles, and does not delete nor duplicate it (its users have more rights than him).
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
 class GroupAdmin extends Admin
 {
+  use RowActionsTrait;
+
   /**
    * @var array<string, RoleInterface>|null
    */
@@ -64,7 +71,11 @@ class GroupAdmin extends Admin
    */
   public function getEvents(): array
   {
-    return [AdminEvents::FORM_SAVE_BEFORE => 'formSaveBefore'];
+    return [
+      AdminEvents::FORM_SAVE_BEFORE => 'formSaveBefore',
+      AdminEvents::DELETE_BEFORE => 'deleteBefore',
+      AdminEvents::DUPLICATE => 'duplicateBefore',
+    ];
   }
 
   /**
@@ -91,6 +102,7 @@ class GroupAdmin extends Admin
       ->add(new ValueColumn('name'))
       ->add(new ValueColumn('keyname'))
       ->add(new ValueColumn('roles', ['getter' => static fn (GroupInterface $group): string => (string) \count($group->getRolesArray())]));
+    $this->restrictRowActions($event->getMapper(), fn (object|array|null $group = null): bool => $group instanceof GroupInterface && $this->canChangeRoles($group->getRoles()->toArray()));
   }
 
   /**
@@ -115,6 +127,11 @@ class GroupAdmin extends Admin
       ->add(TextField::create('name', ['required' => true, 'constraints' => [new NotBlank()], 'form_options' => ['empty_data' => '']]))
       ->add(TextField::create('keyname', ['auto_constraints' => false, 'helper' => 'helpers.keyname', 'form_options' => ['empty_data' => '']]));
 
+    $group = $event->getObject();
+    if (!$event->isCreate() && $group instanceof GroupInterface && !$this->canChangeRoles($group->getRoles()->toArray()))
+    {
+      return;
+    }
     $fieldset = $mapper->addFieldset('roles', 'fieldset.permissions');
     foreach ($this->roleTree->modules() as $module)
     {
@@ -144,14 +161,86 @@ class GroupAdmin extends Admin
    * @param FormAdminEvent $event
    *
    * @return void
+   *
+   * @throws AccessDeniedException when the roles of a group that has a role the user does not have change
    */
   protected function formSaveBefore(FormAdminEvent $event): void
   {
     $group = $event->getObject();
-    if ($group instanceof GroupInterface && '' === trim($group->getKeyname()))
+    if (!$group instanceof GroupInterface)
+    {
+      return;
+    }
+    if ('' === trim($group->getKeyname()))
     {
       $group->setKeyname(new AsciiSlugger()->slug($group->getName(), '_')->lower()->toString());
     }
+    // The switches left out by configureFormMapper(), checked again: the application can add them back
+    $roles = $group->getRoles();
+    $current = $roles->toArray();
+    $originals = $roles instanceof PersistentCollection ? $roles->getSnapshot() : [];
+    if (!$event->isCreate() && !$this->canChangeRoles($originals)
+      && (\count($current) !== \count($originals) || !array_all($current, static fn (RoleInterface $role): bool => \in_array($role, $originals, true))))
+    {
+      throw new AccessDeniedException('You cannot change the roles of a group that has roles you do not have.');
+    }
+  }
+
+  /**
+   * deleteBefore
+   *
+   * @param ObjectAdminEvent $event
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when the group has a role the user does not have
+   */
+  protected function deleteBefore(ObjectAdminEvent $event): void
+  {
+    $group = $event->getObject();
+    if ($group instanceof GroupInterface && !$this->canChangeRoles($group->getRoles()->toArray()))
+    {
+      throw new AccessDeniedException('You cannot delete a group that has roles you do not have.');
+    }
+  }
+
+  /**
+   * duplicateBefore
+   *
+   * @param ObjectAdminEvent $event
+   *
+   * @return void
+   *
+   * @throws AccessDeniedException when the group copied has a role the user does not have
+   */
+  protected function duplicateBefore(ObjectAdminEvent $event): void
+  {
+    $source = $event->getSource();
+    if ($source instanceof GroupInterface && !$this->canChangeRoles($source->getRoles()->toArray()))
+    {
+      throw new AccessDeniedException('You cannot duplicate a group that has roles you do not have.');
+    }
+  }
+
+  /**
+   * canChangeRoles
+   * The rule of AbstractUserAdmin::canChangeLogin(), ROLE_USER_ACCESS left out too.
+   *
+   * @param array<array-key, mixed> $roles Roles of a group in the database
+   *
+   * @return bool
+   */
+  private function canChangeRoles(array $roles): bool
+  {
+    foreach ($roles as $role)
+    {
+      if ($role instanceof RoleInterface && UserInterface::ROLE_USER_ACCESS !== $role->getRole() && !$this->authorizationChecker->isGranted($role->getRole()))
+      {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   /**

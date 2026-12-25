@@ -118,7 +118,7 @@ The plain password is hashed when the user is saved by the entity manager (`upda
 
 ### security.yaml
 
-The skeleton `Resources/config/squelette/security.yaml` is removed: the firewall belongs to the application,
+The skeleton `Resources/config/squelette/security.yaml` (then `config/squelette/security.yaml`) is removed: the firewall belongs to the application,
 the one of the back office is documented by admin-bundle. Keep in `config/packages/security.yaml`:
 
 - the provider `austral.security.user_provider` and `user_checker: austral.security.user_checker` (a disabled
@@ -230,6 +230,36 @@ The user stored in the session changes: the users are logged out once after the 
 The session also holds the version of the two-factor columns. When the method of a user is enabled, replaced or removed,
 his other sessions are closed. Adding these columns does not log anybody out.
 
+The session holds the roles of the login too. When the roles of a user change (his type, his roles, his groups or the roles
+of his groups), he is logged out at his next request, and so are the sessions that impersonate him. An application already on
+`4.x` has nothing to do: its open sessions have no roles, the users who have roles or groups log in again once.
+
+`getRoles()` of a user class must give the same roles from one request to the next: a role that depends on the hour or on the
+request logs the user out. A class with its own `__serialize()` or `isEqualTo()` calls the parent; code of the application that
+compared the roles can be removed.
+
+### Command `austral:security:user`
+
+| Before | After |
+|---|---|
+| Without `--create`, an unknown email creates a user | a confirmation is asked; with `--no-interaction`, an error |
+| `--no-interaction` without `--password` creates a user who cannot log in | an error, no user is created |
+| `--no-interaction` without `--password` tells that the user is updated | an error, unless the type or the status changes |
+| Any text is accepted as an email | the email of a new user must be a valid address |
+
+```bash
+# Before
+php bin/console austral:security:user --email=jane@austral.dev --password="$PASSWORD" --no-interaction
+
+# After, for a new user
+php bin/console austral:security:user --email=jane@austral.dev --password="$PASSWORD" --create --if-not-exist --no-interaction
+```
+
+### Login link
+
+`LoginLinkRequester` sends one link by user and by `austral_security.password_reset.request_interval` (60 seconds by default).
+The date of the last link is in the cache pool `cache.app`: with several servers, use a pool they share.
+
 ### Email, username and password in the forms
 
 | Before | After |
@@ -237,10 +267,20 @@ his other sessions are closed. Adding these columns does not log anybody out.
 | "My account": the current password is required to change the password | also required to change the email |
 | Modules of the users and administrators: a user changes his own email, username and password on his page | these fields are not on his own page, he uses "my account" |
 | An administrator changes the email of any user he can edit | the email of a user with the method `email` is changed by a root user only |
+| An administrator changes the email, the username and the password of any user he can edit, root users excepted | only when he has all the roles of this user (`ROLE_USER_ACCESS` excepted) |
 | Any text is accepted as an email | the email must be a valid address |
 
-The two rules of the modules are checked again before the save: a field added back by a listener or an Admin class gives an
+The rules of the modules are checked again before the save: a field added back by a listener or an Admin class gives an
 `AccessDeniedException`.
+
+### Accounts, groups and roles protected
+
+An administrator who is not root no longer disables, deletes, duplicates, nor changes the type, the roles and the groups of a
+user who has a role he does not have. He no longer changes the roles of a group that has such a role, nor deletes this group
+or this role. Give the missing roles to the administrators who manage these accounts, or use a root user.
+
+A subclass of `AbstractUserAdmin`, `GroupAdmin` or `RoleAdmin` that overrides `getEvents()` adds its events to those of
+`parent::getEvents()`: they carry these checks.
 
 ### Admin classes that extend `AbstractUserAdmin` or `AccountAdmin`
 
