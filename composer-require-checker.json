@@ -19,6 +19,7 @@
     "Austral\\AdminBundle\\Module\\ModuleAction",
     "Austral\\AdminBundle\\Module\\ModuleRegistry",
     "Austral\\AdminBundle\\Security\\ModuleAccess",
+    "Austral\\AdminBundle\\Security\\ObjectRightRuleInterface",
     "Austral\\FilterBundle\\Filter\\BooleanFilter",
     "Austral\\FilterBundle\\Filter\\SearchFilter",
     "Austral\\FormBundle\\Field\\ChoiceField",

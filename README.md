@@ -72,6 +72,7 @@ austral_security:
         user:   App\Entity\Austral\SecurityBundle\User
         role:   App\Entity\Austral\SecurityBundle\Role
         group:  App\Entity\Austral\SecurityBundle\Group
+        object_right: App\Entity\Austral\SecurityBundle\ObjectRight   # only for the rights by object
     password_reset:
         lifetime:           3600  # seconds a reset link is valid (60 minimum)
         request_interval:   60    # seconds before a new link (password reset or login link) for the same user
@@ -310,6 +311,70 @@ The manager does not ask for the password: check it before `startTotp()`, `start
 | `TWO_FACTOR_ENABLED` (`austral.security.two_factor.enabled`) | `TwoFactorEvent` | a method was enabled or replaced (`getMethod()`, `getPreviousMethod()`) |
 | `TWO_FACTOR_DISABLED` (`austral.security.two_factor.disabled`) | `TwoFactorEvent` | the method was removed, by the user or an administrator (`getMethod()` is null) |
 
+### Rights by object
+
+With the rights by object of admin-bundle, a user works only on the objects that he owns and on those given to one of his
+groups. admin-bundle has the option and applies it (see its README, "Rights by object"); this bundle has the data: the
+entity `ObjectRight` and the rule `OwnerObjectRight`. Nothing changes until a module enables the option.
+
+**1. Create the entity** `App\Entity\Austral\SecurityBundle\ObjectRight` from `src/Skeleton/Entity/ObjectRight.php` (the
+Flex recipe copies it), then its tables `austral_security_object_right` and `austral_security_object_right_group`:
+
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
+
+An application that does not use these rights can delete this entity: the bundle works without it.
+
+**2. Enable the option** on a module:
+
+```yaml
+# config/packages/austral_admin.yaml
+austral_admin:
+    modules:
+        pages:
+            objectRights: true
+```
+
+**3. Give the role `_ALL_OBJECTS`** (`ROLE_PAGES_ALL_OBJECTS`, "See all the objects" in the form of a group) to the users who
+must see everything. `php bin/console austral:admin:roles` creates it.
+
+> **The objects that already exist have no owner.** After step 2, only the users with `_ALL_OBJECTS` and the root users
+> see them. Give them an owner or groups before the others need them.
+
+What happens then:
+
+- The user who creates or duplicates an object is its owner. The groups of the source are not copied.
+- The form of an object has the fieldset "Access to this object" (owner and groups), only for a user with `_ALL_OBJECTS`.
+  The owners offered are the active administrators; the root users are offered to a root user only.
+- A right gives no role: the owner of a page still needs `ROLE_PAGES_EDIT` to change it.
+- A right belongs to the object, not to the module: it is the same in every module of the same entity.
+- When the owner is deleted, the object has no owner. When a group is deleted, it leaves the rights.
+- When an object is deleted, its right is deleted with it. An object in the trash of trash-bundle keeps its right.
+
+To give the rights by code, for example to the existing objects:
+
+```php
+$rights = $container->get('austral.entity_manager.object_right');
+
+// $page is saved, $user and $group are entities managed by Doctrine
+$right = $rights->retrieveByObject($page) ?? $rights->create()
+    ->setModule('pages')
+    ->setObjectClass($rights->objectClass($page))
+    ->setObjectId((string) $rights->objectId($page));
+$rights->update($right->setOwner($user)->addGroup($group));
+```
+
+The entity must have one identifier, a string or an integer (type `guid` included). With a composite identifier, or a binary
+one (types `uuid` and `ulid` of Symfony), the first query of the module throws a `\LogicException`: set
+`objectRights: false` on this module.
+
+With mcp-bundle, the AI of a user has the same objects as him. An object that he cannot use is "not found" for the AI.
+
+To replace the rule by your own, do not create the entity `ObjectRight` and register a service that implements
+`ObjectRightRuleInterface`. With both, an object must be accepted by both.
+
 ### Back office (admin-bundle)
 
 With admin-bundle, the bridge `src/Bridge/Admin` adds the modules `security/admin-users`, `security/users`,
@@ -359,7 +424,7 @@ austral_admin:
     modules:
         security:
             children:
-                users: { enabled: false }
+                user:  { enabled: false }
                 admin-user: { downloadFormats: [ csv ] }
 ```
 
@@ -368,6 +433,7 @@ austral_admin:
 | Service | |
 |---|---|
 | `austral.entity_manager.user`, `.role`, `.group` | entity managers |
+| `austral.entity_manager.object_right` | entity manager of the rights by object, only when the entity `ObjectRight` exists |
 | `austral.security.user_provider` | user provider of `security.yaml` |
 | `austral.security.user_checker` | user checker of `security.yaml` |
 | `austral.security.password_updater` | hashes the plain password of a user |

@@ -17,6 +17,7 @@ use Austral\AdminBundle\AustralAdminBundle;
 use Austral\AdminBundle\DependencyInjection\AustralAdminExtension;
 use Austral\SecurityBundle\Bridge\Admin\AdminUserAdmin;
 use Austral\SecurityBundle\Bridge\Admin\GroupAdmin;
+use Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightRemovalListener;
 use Austral\SecurityBundle\Bridge\Admin\RoleAdmin;
 use Austral\SecurityBundle\Bridge\Admin\UserAdmin;
 use Austral\SecurityBundle\Command\TwoFactorCommand;
@@ -24,9 +25,11 @@ use Austral\SecurityBundle\Command\UserCommand;
 use Austral\SecurityBundle\DependencyInjection\AustralSecurityExtension;
 use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
+use Austral\SecurityBundle\Entity\Interfaces\ObjectRightInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\EntityManager\GroupEntityManager;
+use Austral\SecurityBundle\EntityManager\ObjectRightEntityManager;
 use Austral\SecurityBundle\EntityManager\RoleEntityManager;
 use Austral\SecurityBundle\EntityManager\UserEntityManager;
 use Austral\SecurityBundle\Event\SecurityEvents;
@@ -41,6 +44,7 @@ use Austral\SecurityBundle\Security\UserProvider;
 use Austral\SecurityBundle\Security\Voter\RootVoter;
 use Austral\SecurityBundle\Tests\Fixtures\DoctrineExtensionStub;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
+use Austral\SecurityBundle\Tests\Fixtures\Entity\ObjectRight;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\FakeLoginLinkHandler;
@@ -182,6 +186,32 @@ final class AustralSecurityExtensionTest extends TestCase
     $modules = $container->getExtensionConfig('austral_admin')[0]['modules'] ?? [];
     self::assertSame(['admin-user', 'user', 'group', 'role'], array_keys($modules['security']['children'] ?? []));
     self::assertSame(UserAdmin::class, $modules['security']['children']['user']['class'] ?? null);
+  }
+
+  /**
+   * testTheObjectRightsNeedTheirEntity
+   *
+   * @return void
+   */
+  public function testTheObjectRightsNeedTheirEntity(): void
+  {
+    $bundles = ['AustralAdminBundle' => AustralAdminBundle::class];
+    $container = $this->load([], $bundles);
+    self::assertFalse($container->hasDefinition(ObjectRightEntityManager::class), 'The default class does not exist in this application.');
+    self::assertFalse($container->hasAlias('austral.entity_manager.object_right'));
+    self::assertFalse($container->hasDefinition(ObjectRightRemovalListener::class));
+
+    $config = ['entities' => ['object_right' => ObjectRight::class]];
+    $container = $this->load($config, $bundles);
+    self::assertTrue($container->getAlias('austral.entity_manager.object_right')->isPublic());
+    self::assertSame([['event' => 'onFlush']], $container->getDefinition(ObjectRightRemovalListener::class)->getTag('doctrine.event_listener'));
+    self::assertFalse($this->load($config)->hasDefinition(ObjectRightRemovalListener::class), 'Nothing in the admin without admin-bundle.');
+
+    $container = new ContainerBuilder();
+    $container->registerExtension(new DoctrineExtensionStub());
+    $container->prependExtensionConfig('austral_security', array_merge_recursive(self::CONFIG, $config));
+    new AustralSecurityExtension()->prepend($container);
+    self::assertSame(ObjectRight::class, $container->getExtensionConfig('doctrine')[0]['orm']['resolve_target_entities'][ObjectRightInterface::class] ?? null);
   }
 
   /**

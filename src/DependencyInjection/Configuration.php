@@ -21,7 +21,7 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
  * Austral Security Configuration.
  *
  * austral_security:
- *   entities:        classes of the application (user, role, group)
+ *   entities:        classes of the application (user, role, group, object_right)
  *   password_reset:  lifetime of a reset link and interval between two requests, in seconds
  *   two_factor:      two-factor authentication, with SchebTwoFactorBundle and "two_factor" in the firewall
  *
@@ -44,6 +44,7 @@ class Configuration implements ConfigurationInterface
             ->scalarNode('user')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\User')->end()
             ->scalarNode('role')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\Role')->end()
             ->scalarNode('group')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\Group')->end()
+            ->scalarNode('object_right')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\ObjectRight')->info('Needed only by the admin modules with the object rights')->end()
           ->end()
         ->end()
         ->arrayNode('password_reset')

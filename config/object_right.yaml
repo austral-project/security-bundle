@@ -1,0 +1,12 @@
+# Object rights, loaded only when the entity of the application exists (AustralSecurityExtension).
+services:
+
+  Austral\SecurityBundle\EntityManager\ObjectRightEntityManager:
+    arguments:
+      $doctrineEntityManager: '@doctrine.orm.entity_manager'
+      $eventDispatcher: '@event_dispatcher'
+      $class: '%austral.entity.object_right.class%'
+
+  austral.entity_manager.object_right:
+    alias: Austral\SecurityBundle\EntityManager\ObjectRightEntityManager
+    public: true

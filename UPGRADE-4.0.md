@@ -90,6 +90,12 @@ ALTER TABLE austral_security_user
   ADD two_factor_version INT DEFAULT 0 NOT NULL;
 ```
 
+#### Tables of the rights by object
+
+They are needed only by the modules of admin-bundle with `objectRights: true`. When the entity `ObjectRight` exists in the
+application (Flex copies it), `doctrine:migrations:diff` adds the tables `austral_security_object_right` and
+`austral_security_object_right_group`; no other table changes. Without this entity, there is nothing to migrate.
+
 ### Passwords
 
 `MigratePasswordHasher` and the salt are removed. The users are hashed with the hasher of `security.yaml`:
@@ -156,6 +162,12 @@ pages are those of admin-bundle.
 Composer installs scheb/2fa-bundle, scheb/2fa-backup-code, scheb/2fa-trusted-device, spomky-labs/otphp and lcobucci/jwt in
 every case. The PHP extension `sodium` is required.
 
+### Rights by object
+
+They are optional and disabled by default: the rights of the users do not change. Before you enable them on a module that has
+objects, give the role `_ALL_OBJECTS` of this module to the groups that must keep their access: the existing objects have no
+owner. See the README, "Rights by object".
+
 ### Moved to admin-bundle and to the bridge
 
 The login page and the screens belong to admin-bundle, the admin modules to the bridge of this bundle:
@@ -166,7 +178,7 @@ The login page and the screens belong to admin-bundle, the admin modules to the 
 | `Resources/views/login.html.twig`, `Layout/*`, `List/Components/avatar.html.twig` | admin-bundle |
 | `Admin\UserAdmin`, `AdminUserAdmin`, `GroupAdmin`, `RoleAdmin` | `Bridge\Admin\UserAdmin`, `AdminUserAdmin`, `GroupAdmin`, `RoleAdmin` (admin-bundle 4 API) |
 | `Resources/config/austral_admin.yaml` (parameter `austral_admin.modules.security_bundle`) | `Bridge/Admin/austral_admin.yaml`, configuration `austral_admin.modules.security` |
-| parameters `austral.admin.modules.security_bundle.*.enabled` | `austral_admin: { modules: { security: { children: { users: { enabled: false } } } } }` |
+| parameters `austral.admin.modules.security_bundle.*.enabled` | `austral_admin: { modules: { security: { children: { user: { enabled: false } } } } }` |
 | `Form\Austral\UserForm` | the form of `Bridge\Admin\AbstractUserAdmin` (form-bundle 4) |
 | `Listener\DashboardListener` | the tiles of the dashboard of admin-bundle |
 | the account page of 3.1 (`/me`) | the page "my account" of admin-bundle, the form of the module `account` (`Bridge\Admin\AccountAdmin`) |

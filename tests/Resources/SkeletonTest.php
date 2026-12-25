@@ -81,7 +81,7 @@ final class SkeletonTest extends TestCase
    */
   public static function entities(): iterable
   {
-    foreach (['User', 'Role', 'Group'] as $entity)
+    foreach (['User', 'Role', 'Group', 'ObjectRight'] as $entity)
     {
       yield $entity => [self::RESOURCES."/Skeleton/Entity/{$entity}.php"];
     }

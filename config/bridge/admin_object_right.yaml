@@ -1,0 +1,39 @@
+# Object rights of the admin modules, loaded only when AustralAdminBundle is enabled (AustralSecurityExtension).
+# OwnerObjectRight and ObjectRightListener are removed when no module has the object rights (ObjectRightPass).
+# ObjectRightRemovalListener stays when the entity ObjectRight exists: without such a module it does nothing, no query.
+services:
+
+  # Rule of the object rights: the owner of the object and the users of its groups
+  Austral\SecurityBundle\Bridge\Admin\ObjectRight\OwnerObjectRight:
+    arguments:
+      $rights:       '@Austral\SecurityBundle\EntityManager\ObjectRightEntityManager'
+      $tokenStorage: '@security.token_storage'
+    tags:
+      - { name: austral.admin.object_right }
+      - { name: kernel.reset, method: reset }
+
+  # Owner of a new object, fieldset of the right in the forms
+  Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightListener:
+    arguments:
+      $rights:           '@Austral\SecurityBundle\EntityManager\ObjectRightEntityManager'
+      $ownerObjectRight: '@Austral\SecurityBundle\Bridge\Admin\ObjectRight\OwnerObjectRight'
+      $tokenStorage:     '@security.token_storage'
+      $userClass:        '%austral.entity.user.class%'
+      $groupClass:       '%austral.entity.group.class%'
+    tags:
+      # Before the query is changed: an entity that cannot have rights is an error
+      - { name: kernel.event_listener, event: austral.admin.query, method: checkEntity, priority: 1000 }
+      # After the listeners of the application: the fieldset is the last one, an object refused has no right
+      - { name: kernel.event_listener, event: austral.admin.form.configure, method: configureForm, priority: -100 }
+      - { name: kernel.event_listener, event: austral.admin.form.save_before, method: saveBefore, priority: -100 }
+      - { name: kernel.event_listener, event: austral.admin.object.duplicate, method: duplicate, priority: -100 }
+      - { name: kernel.event_listener, event: austral.entity_manager.push.after, method: pushAfter, priority: -100 }
+      - { name: kernel.reset, method: reset }
+
+  # The right of an object deleted is deleted with it (not registered without the entity of the object rights)
+  Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightRemovalListener:
+    arguments:
+      $rights:  !service_closure '@Austral\SecurityBundle\EntityManager\ObjectRightEntityManager'
+      $modules: '@Austral\AdminBundle\Module\ModuleRegistry'
+    tags:
+      - { name: doctrine.event_listener, event: onFlush }

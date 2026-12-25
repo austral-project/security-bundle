@@ -39,6 +39,7 @@ dashboard:
 fieldset:
   connexionInformation:                         Connexion information
   permissions:                                  Roles
+  objectRight:                                  Access to this object
 
 errors:
   plainPassword:
@@ -82,11 +83,17 @@ fields:
     entitled:                                   Enabled
   forgetTrustedDevices:
     entitled:                                   Forget my trusted devices
+  objectRightOwner:
+    entitled:                                   Owner
+  objectRightGroups:
+    entitled:                                   Groups with access
 
 helpers:
   currentPassword:                              Needed to change the email or the password.
   forgetTrustedDevices:                         The two-factor code is asked again on all your devices, at their next login.
   keyname:                                      Generated from the name when empty.
+  objectRightOwner:                             The owner can work on this object, within his rights on the module.
+  objectRightGroups:                            The users of these groups too, within their rights on the module.
 
 roles:
   list:                                         Access
@@ -100,3 +107,4 @@ roles:
   export:                                       Export
   show:                                         Show
   status:                                       Change the status
+  all-objects:                                  See all the objects

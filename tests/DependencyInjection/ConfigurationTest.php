@@ -28,6 +28,7 @@ final class ConfigurationTest extends TestCase
         'user' => 'App\Entity\Austral\SecurityBundle\User',
         'role' => 'App\Entity\Austral\SecurityBundle\Role',
         'group' => 'App\Entity\Austral\SecurityBundle\Group',
+        'object_right' => 'App\Entity\Austral\SecurityBundle\ObjectRight',
       ],
       'password_reset' => ['lifetime' => 3600, 'request_interval' => 60],
       'two_factor' => [

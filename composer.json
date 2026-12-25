@@ -47,6 +47,7 @@
     "symfony/security-bundle": "^7.4",
     "symfony/security-core": "^7.4",
     "symfony/security-http": "^7.4",
+    "symfony/service-contracts": "^3.5",
     "symfony/uid": "^7.4",
     "symfony/yaml": "^7.4"
   },

@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\DependencyInjection;
 
 use Austral\AdminBundle\DependencyInjection\AdminModulesPrepender;
+use Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightRemovalListener;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
+use Austral\SecurityBundle\Entity\Interfaces\ObjectRightInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\Security\RecoveryCodeManager;
@@ -65,15 +67,17 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
       return;
     }
     $config = $this->processConfiguration(new Configuration(), $container->getExtensionConfig($this->getAlias()));
-    $container->prependExtensionConfig('doctrine', [
-      'orm' => [
-        'resolve_target_entities' => [
-          UserInterface::class => $config['entities']['user'],
-          RoleInterface::class => $config['entities']['role'],
-          GroupInterface::class => $config['entities']['group'],
-        ],
-      ],
-    ]);
+    $entities = [
+      UserInterface::class => $config['entities']['user'],
+      RoleInterface::class => $config['entities']['role'],
+      GroupInterface::class => $config['entities']['group'],
+    ];
+    // Optional entity (load())
+    if (null !== $container->getReflectionClass($config['entities']['object_right'], false))
+    {
+      $entities[ObjectRightInterface::class] = $config['entities']['object_right'];
+    }
+    $container->prependExtensionConfig('doctrine', ['orm' => ['resolve_target_entities' => $entities]]);
   }
 
   /**
@@ -88,6 +92,7 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
     $container->setParameter('austral.entity.user.class', $config['entities']['user']);
     $container->setParameter('austral.entity.role.class', $config['entities']['role']);
     $container->setParameter('austral.entity.group.class', $config['entities']['group']);
+    $container->setParameter('austral.entity.object_right.class', $config['entities']['object_right']);
     $container->setParameter('austral_security.password_reset.lifetime', $config['password_reset']['lifetime']);
     $container->setParameter('austral_security.password_reset.request_interval', $config['password_reset']['request_interval']);
 
@@ -113,9 +118,21 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
       // Its environment variables (encryption_key of the recipe) count as used: Symfony refuses the ones no service reads
       $container->resolveEnvPlaceholders($config['two_factor']);
     }
+    // The entity of the object rights is optional: an application that does not use them has neither the class nor the
+    // table (ObjectRightPass checks it when a module enables them, and removes the rule and the form listener otherwise)
+    $objectRight = null !== $container->getReflectionClass($config['entities']['object_right'], false);
+    if ($objectRight)
+    {
+      $loader->load('object_right.yaml');
+    }
     if ($this->isBundleEnabled($container, 'AustralAdminBundle'))
     {
       $loader->load('bridge/admin.yaml');
+      $loader->load('bridge/admin_object_right.yaml');
+      if (!$objectRight)
+      {
+        $container->removeDefinition(ObjectRightRemovalListener::class);
+      }
     }
   }
 

@@ -39,6 +39,7 @@ dashboard:
 fieldset:
   connexionInformation:                         Information de connexion
   permissions:                                  Permissions
+  objectRight:                                  Accès à cet élément
 
 errors:
   plainPassword:
@@ -82,11 +83,17 @@ fields:
     entitled:                                   Activé
   forgetTrustedDevices:
     entitled:                                   Oublier mes appareils de confiance
+  objectRightOwner:
+    entitled:                                   Propriétaire
+  objectRightGroups:
+    entitled:                                   Groupes ayant accès
 
 helpers:
   currentPassword:                              Nécessaire pour changer l’email ou le mot de passe.
   forgetTrustedDevices:                         Le code de double authentification sera redemandé sur tous vos appareils, à leur prochaine connexion.
   keyname:                                      Calculée à partir du nom si elle est vide.
+  objectRightOwner:                             Le propriétaire peut travailler sur cet élément, dans la limite de ses droits sur le module.
+  objectRightGroups:                            Les utilisateurs de ces groupes aussi, dans la limite de leurs droits sur le module.
 
 roles:
   list:                                         Accès
@@ -100,3 +107,4 @@ roles:
   export:                                       Exporter
   show:                                         Voir
   status:                                       Changer le statut
+  all-objects:                                  Accéder à tous les éléments

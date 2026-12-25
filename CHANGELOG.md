@@ -12,6 +12,14 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Added
 
+- Rights by object of the modules of admin-bundle (option `objectRights`): a user works on the objects that he owns and on those of his groups. See the README, "Rights by object"
+  - Entity `ObjectRight` (mapped superclass, interface, repository, `ObjectRightEntityManager`, skeleton), tables `austral_security_object_right` and `austral_security_object_right_group`; optional, needed only when a module enables the option
+  - Configuration `austral_security.entities.object_right`
+  - `Bridge\Admin\ObjectRight\OwnerObjectRight`, the rule given to admin-bundle (tag `austral.admin.object_right`)
+  - `ObjectRightListener`: the user who creates or duplicates an object is its owner; fieldset `objectRight` in the forms, for the users with the role `_ALL_OBJECTS`
+  - `ObjectRightRemovalListener`: the right is deleted with its object
+  - `ObjectRightPass`: the compilation of the container fails when a module enables the option and the entity does not exist, unless the application has its own rule
+  - Translations `roles.all-objects`, `fieldset.objectRight`, `fields.objectRightOwner` and `fields.objectRightGroups`
 - Dashboard, as in 3.1: the actions "Add an administrator" and "Add a user" (`Bridge\Admin\DashboardListener`, `DashboardEvent::addAction()`), for the users who can create them; texts `dashboard.actions.adminUser.entitled`, `dashboard.actions.user.entitled` (en/fr).
 - Two-factor authentication, with scheb/2fa-bundle: an authenticator application (`totp`) or a code by email (`email`), one
   method by user, enabled once its first code is confirmed. Active only with `SchebTwoFactorBundle` enabled and

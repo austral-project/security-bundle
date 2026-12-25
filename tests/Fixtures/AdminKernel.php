@@ -16,6 +16,7 @@ namespace Austral\SecurityBundle\Tests\Fixtures;
 use Austral\AdminBundle\AustralAdminBundle;
 use Austral\DesignBundle\AustralDesignBundle;
 use Austral\EntityBundle\AustralEntityBundle;
+use Austral\EntityBundle\EntityManager\EntityManager;
 use Austral\EntityFileBundle\AustralEntityFileBundle;
 use Austral\FilterBundle\AustralFilterBundle;
 use Austral\FormBundle\AustralFormBundle;
@@ -25,8 +26,12 @@ use Austral\SecurityBundle\AustralSecurityBundle;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\Tests\Fixtures\Admin\NoteAdmin;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
+use Austral\SecurityBundle\Tests\Fixtures\Entity\Note;
+use Austral\SecurityBundle\Tests\Fixtures\Entity\ObjectRight;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
+use Austral\SecurityBundle\Tests\Fixtures\Entity\Ticket;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\ToolsBundle\AustralToolsBundle;
 use Composer\InstalledVersions;
@@ -39,6 +44,7 @@ use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\HttpKernel\Log\Logger;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
@@ -46,8 +52,9 @@ use Symfony\UX\TwigComponent\TwigComponentBundle;
 
 /**
  * Application of the functional tests of the bridge with admin-bundle: the admin on SQLite, with the modules of
- * security-bundle only. With "security.two_factor" in the configuration of austral_admin, SchebTwoFactorBundle and the
- * firewall of the two-factor authentication.
+ * security-bundle only. The modules "note" and "ticket" are added by the tests of the object rights, their Admin and their
+ * entity managers are always registered. With "security.two_factor" in the configuration of austral_admin,
+ * SchebTwoFactorBundle and the firewall of the two-factor authentication.
  */
 final class AdminKernel extends Kernel
 {
@@ -55,8 +62,9 @@ final class AdminKernel extends Kernel
 
   /**
    * @param array<string, mixed> $adminConfig Merged into the configuration of austral_admin
+   * @param bool                 $objectRight False: an application without the entity of the object rights
    */
-  public function __construct(string $environment = 'test', bool $debug = false, private readonly array $adminConfig = [])
+  public function __construct(string $environment = 'test', bool $debug = false, private readonly array $adminConfig = [], private readonly bool $objectRight = true)
   {
     parent::__construct($environment, $debug);
   }
@@ -92,7 +100,7 @@ final class AdminKernel extends Kernel
 
   public function getCacheDir(): string
   {
-    return sys_get_temp_dir().'/austral-security-admin-tests/'.md5(serialize($this->adminConfig)).'/cache';
+    return sys_get_temp_dir().'/austral-security-admin-tests/'.md5(serialize([$this->adminConfig, $this->objectRight])).'/cache';
   }
 
   public function getLogDir(): string
@@ -146,7 +154,7 @@ final class AdminKernel extends Kernel
         ],
       ]);
       $container->loadFromExtension('austral_security', [
-        'entities' => ['user' => User::class, 'role' => Role::class, 'group' => Group::class],
+        'entities' => ['user' => User::class, 'role' => Role::class, 'group' => Group::class] + ($this->objectRight ? ['object_right' => ObjectRight::class] : []),
         'two_factor' => ['encryption_key' => SecurityKit::ENCRYPTION_KEY],
       ]);
       $container->loadFromExtension('security', [
@@ -180,6 +188,13 @@ final class AdminKernel extends Kernel
       ]);
       // The build of the admin (austral_admin_styles(), austral_admin_scripts()): an entrypoints.json of test
       $container->loadFromExtension('austral_admin', ['build' => __DIR__.'/build/entrypoints.json'] + $this->adminConfig);
+      $container->register(NoteAdmin::class, NoteAdmin::class)->addTag('austral.admin');
+      foreach (['note' => Note::class, 'ticket' => Ticket::class] as $name => $class)
+      {
+        $container->register("test.entity_manager.{$name}", EntityManager::class)
+          ->setArguments([new Reference('doctrine.orm.entity_manager'), new Reference('event_dispatcher'), $class])
+          ->setPublic(true);
+      }
 
       // The critical errors only (a 500, not the expected 403 / 404) on the output of the tests: the exception
       // behind a 500 is shown with the failure
