@@ -38,6 +38,10 @@ use Symfony\Component\Uid\Uuid;
  * its password: isEqualTo() logs the user out when its password, its roles or its two-factor method change, or when it is
  * disabled. Only the version of the two-factor columns is in the session; only TwoFactorStorage writes them.
  *
+ * The identifier of the user (getUserIdentifier()) is its id, never a value the user chooses: the session, the "remember me"
+ * cookies, the login links and the trusted devices give back this account only, whatever the username or the email of the
+ * others.
+ *
  * @author Matthieu Beurel <matthieu@austral.dev>
  *
  * @extends Entity<object>
@@ -451,10 +455,8 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     }
     foreach ($this->groups as $group)
     {
-      foreach ($group->getRoles() as $role)
-      {
-        $roles[] = $role->getRole();
-      }
+      // With the roles of its parents
+      array_push($roles, ...$group->getRolesArray());
     }
 
     return array_values(array_unique($roles));
@@ -534,14 +536,20 @@ abstract class User extends Entity implements UserInterface, CropperInterface
   }
 
   /**
-   * @return non-empty-string The username, the id when the username is empty
+   * getUserIdentifier
+   * The id: a username or an email can be chosen by the user, the id cannot. The login of the form stays the email or the
+   * username (UserProvider::loadUserByIdentifier()).
+   *
+   * @return non-empty-string
+   *
+   * @throws \LogicException when the id is empty
    */
   public function getUserIdentifier(): string
   {
-    $identifier = '' !== $this->username ? $this->username : $this->id;
+    $identifier = $this->id;
     if ('' === $identifier)
     {
-      throw new \LogicException('A user has no identifier: its username and its id are empty.');
+      throw new \LogicException('A user has no identifier: its id is empty.');
     }
 
     return $identifier;
@@ -615,16 +623,35 @@ abstract class User extends Entity implements UserInterface, CropperInterface
     return $this;
   }
 
+  /**
+   * {@inheritDoc}
+   */
   public function getAvatarColor(): ?string
   {
-    return $this->avatarColor;
+    // A value saved before this check, or written without the setter, is not given either
+    return $this->validAvatarColor($this->avatarColor);
   }
 
+  /**
+   * {@inheritDoc}
+   */
   public function setAvatarColor(?string $avatarColor): self
   {
-    $this->avatarColor = $avatarColor;
+    $this->avatarColor = $this->validAvatarColor($avatarColor);
 
     return $this;
+  }
+
+  /**
+   * validAvatarColor
+   *
+   * @param string|null $avatarColor
+   *
+   * @return string|null The color when it matches AVATAR_COLOR_PATTERN, null otherwise
+   */
+  private function validAvatarColor(?string $avatarColor): ?string
+  {
+    return null !== $avatarColor && 1 === preg_match(self::AVATAR_COLOR_PATTERN, $avatarColor) ? $avatarColor : null;
   }
 
   public function getLanguage(): ?string

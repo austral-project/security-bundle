@@ -56,8 +56,8 @@ final class SessionTest extends TestCase
 
     $token = $this->nextRequest($this->impersonation($jane, $john));
     self::assertInstanceOf(SwitchUserToken::class, $token);
-    self::assertSame('john@austral.dev', $token->getUserIdentifier());
-    self::assertSame('jane@austral.dev', $token->getOriginalToken()->getUserIdentifier());
+    self::assertSame($john->getId(), $token->getUserIdentifier());
+    self::assertSame($jane->getId(), $token->getOriginalToken()->getUserIdentifier());
   }
 
   /**

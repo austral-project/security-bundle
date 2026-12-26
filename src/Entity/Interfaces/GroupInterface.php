@@ -44,9 +44,61 @@ interface GroupInterface extends EntityInterface
   public function getRoles(): Collection;
 
   /**
-   * @return list<string>
+   * getRolesArray
+   *
+   * @return list<string> Names of the roles of the group and of its parents
    */
   public function getRolesArray(): array;
+
+  /**
+   * getParents
+   *
+   * @return Collection<int, GroupInterface> Groups whose roles are inherited
+   */
+  public function getParents(): Collection;
+
+  /**
+   * addParent
+   *
+   * @param GroupInterface $parent
+   *
+   * @return self
+   *
+   * @throws \LogicException when the parent is the group itself or one that inherits from it
+   */
+  public function addParent(self $parent): self;
+
+  /**
+   * removeParent
+   *
+   * @param GroupInterface $parent
+   *
+   * @return self
+   */
+  public function removeParent(self $parent): self;
+
+  /**
+   * getAllParents
+   *
+   * @return list<GroupInterface> The parents, their own parents..., each one once, without the group itself
+   */
+  public function getAllParents(): array;
+
+  /**
+   * getIsShareable
+   *
+   * @return bool True when an object can be shared with the group (rights by object of the admin)
+   */
+  public function getIsShareable(): bool;
+
+  /**
+   * setIsShareable
+   *
+   * @param bool $isShareable
+   *
+   * @return self
+   */
+  public function setIsShareable(bool $isShareable): self;
 
   public function setName(string $name): self;
 

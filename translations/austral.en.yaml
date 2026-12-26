@@ -48,6 +48,8 @@ errors:
     blank:                                      The password is required.
   role:
     format:                                     A role starts with "ROLE_" followed by capital letters, digits and "_".
+  login:
+    used:                                       This value is already the login of another account.
 
 authentication:
   login:                                        Email // Username
@@ -87,6 +89,10 @@ fields:
     entitled:                                   Owner
   objectRightGroups:
     entitled:                                   Groups with access
+  parents:
+    entitled:                                   Inherits from
+  isShareable:
+    entitled:                                   Can be used to share
 
 helpers:
   currentPassword:                              Needed to change the email or the password.
@@ -94,6 +100,11 @@ helpers:
   keyname:                                      Generated from the name when empty.
   objectRightOwner:                             The owner can work on this object, within his rights on the module.
   objectRightGroups:                            The users of these groups too, within their rights on the module.
+  objectRightSharing:                           The users of these groups can work on this object, within their rights on the module.
+  objectRightSharingOthers:                     The users of these groups can work on this object, within their rights on the module. Other groups, chosen by an administrator, have access to it too.
+  groupParents:                                 The group also has all the roles of these groups. Save to see them below.
+  inheritedRole:                                'Inherited from: %groups%'
+  isShareable:                                  The group is offered in the access to an object. Without it, the group only gives roles.
 
 roles:
   list:                                         Access

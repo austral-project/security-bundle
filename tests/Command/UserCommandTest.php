@@ -196,4 +196,46 @@ final class UserCommandTest extends TestCase
     $this->kit->user('old-login', 'old');
     self::assertSame(Command::SUCCESS, $this->tester->execute(['--email' => 'old-login', '--password' => 'new']), 'An account that already exists is still updated.');
   }
+
+  /**
+   * testTheLoginOfAnotherAccountIsRefused
+   * The username or the email of a new user is the email or the username of another account, in any case: nothing is
+   * created.
+   *
+   * @return void
+   */
+  public function testTheLoginOfAnotherAccountIsRefused(): void
+  {
+    $this->kit->user('root@austral.dev', 'secret', 'root');
+    $this->kit->user('john@austral.dev', 'secret', 'support@austral.dev');
+
+    foreach ([
+      ['--email' => 'attacker@austral.dev', '--username' => 'Root@austral.dev'],
+      ['--email' => 'attacker@austral.dev', '--username' => ' ROOT '],
+      ['--email' => 'Support@austral.dev', '--username' => 'attacker'],
+    ] as $options)
+    {
+      $status = $this->tester->execute($options + ['--password' => 'secret', '--create' => true], ['interactive' => false]);
+      self::assertSame(Command::FAILURE, $status, $this->tester->getDisplay());
+      self::assertStringContainsString('is already used by another account', $this->tester->getDisplay());
+    }
+    $this->kit->clear();
+    self::assertNull($this->kit->users->retrieveByEmail('attacker@austral.dev'));
+    self::assertNull($this->kit->users->retrieveByEmail('support@austral.dev'));
+    self::assertNull($this->kit->users->retrieveByLogin('attacker'));
+  }
+
+  /**
+   * testTheUsernameIsTrimmed
+   *
+   * @return void
+   */
+  public function testTheUsernameIsTrimmed(): void
+  {
+    $status = $this->tester->execute(['--email' => 'jane@austral.dev', '--username' => ' jane ', '--password' => 'secret', '--create' => true]);
+
+    self::assertSame(Command::SUCCESS, $status, $this->tester->getDisplay());
+    $this->kit->clear();
+    self::assertSame('jane', $this->kit->users->retrieveByEmail('jane@austral.dev')?->getUsername());
+  }
 }

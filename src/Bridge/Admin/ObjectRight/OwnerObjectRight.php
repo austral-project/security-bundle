@@ -176,7 +176,30 @@ final class OwnerObjectRight implements ObjectRightRuleInterface, ResetInterface
    */
   private function groupIds(UserInterface $user): array
   {
-    return array_values(array_map(static fn (GroupInterface $group): string => $group->getId(), $user->getGroups()->toArray()));
+    return array_map(static fn (GroupInterface $group): string => $group->getId(), $this->groups($user));
+  }
+
+  /**
+   * groups
+   * The groups that open the objects to a user: his groups and those they inherit from. An object shared with "Editors" is
+   * open to the users of "Editors Nantes", its child; not the other way round.
+   *
+   * @param UserInterface $user
+   *
+   * @return list<GroupInterface>
+   */
+  public function groups(UserInterface $user): array
+  {
+    $groups = [];
+    foreach ($user->getGroups() as $group)
+    {
+      foreach ([$group, ...$group->getAllParents()] as $granted)
+      {
+        $groups[$granted->getId()] = $granted;
+      }
+    }
+
+    return array_values($groups);
   }
 
   /**

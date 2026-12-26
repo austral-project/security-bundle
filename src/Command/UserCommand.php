@@ -26,7 +26,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * Austral User Command: creates a user or updates its password, its type and its status.
  *
  * Without --password, the password is asked (hidden): it stays out of the shell history. Without interaction, --password is
- * required to create a user or to change a password, and --create to create a user.
+ * required to create a user or to change a password, and --create to create a user. The username and the email of a new user
+ * must not be the id, the email or the username of another account.
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
@@ -127,6 +128,21 @@ final class UserCommand extends Command
         return self::FAILURE;
       }
     }
+    $username = $input->getOption('username');
+    $username = \is_string($username) && '' !== trim($username) ? trim($username) : $email;
+    // The username and the email of a new user are not the id, the email or the username of another account
+    if (null === $user)
+    {
+      foreach (array_unique([$username, $email]) as $login)
+      {
+        if (null !== $this->users->retrieveLoginConflict($login, ''))
+        {
+          $io->error("The login {$login} is already used by another account.");
+
+          return self::FAILURE;
+        }
+      }
+    }
 
     $password = $input->getOption('password');
     if ('' === $password)
@@ -160,9 +176,8 @@ final class UserCommand extends Command
 
         return self::INVALID;
       }
-      $username = $input->getOption('username');
       $user = $this->users->create([
-        'username' => \is_string($username) && '' !== $username ? $username : $email,
+        'username' => $username,
         'email' => $email,
         'firstname' => 'Firstname',
         'lastname' => 'Lastname',

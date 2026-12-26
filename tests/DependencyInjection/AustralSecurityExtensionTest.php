@@ -33,6 +33,7 @@ use Austral\SecurityBundle\EntityManager\ObjectRightEntityManager;
 use Austral\SecurityBundle\EntityManager\RoleEntityManager;
 use Austral\SecurityBundle\EntityManager\UserEntityManager;
 use Austral\SecurityBundle\Event\SecurityEvents;
+use Austral\SecurityBundle\Listener\LoginConflictListener;
 use Austral\SecurityBundle\Listener\PasswordListener;
 use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Austral\SecurityBundle\Password\PasswordResetManager;
@@ -52,6 +53,7 @@ use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
 use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
 use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
+use Austral\SecurityBundle\Validator\UniqueLoginValidator;
 use PHPUnit\Framework\TestCase;
 use Scheb\TwoFactorBundle\DependencyInjection\SchebTwoFactorExtension;
 use Scheb\TwoFactorBundle\SchebTwoFactorBundle;
@@ -87,6 +89,8 @@ final class AustralSecurityExtensionTest extends TestCase
     self::assertSame([['event' => 'austral.entity_manager.update', 'method' => 'update']], $container->getDefinition(PasswordListener::class)->getTag('kernel.event_listener'));
     self::assertSame([['command' => 'austral:security:user']], $container->getDefinition(UserCommand::class)->getTag('console.command'));
     self::assertFalse($container->getAlias('austral.security.password.listener')->isPublic());
+    self::assertSame([[]], $container->getDefinition(UniqueLoginValidator::class)->getTag('validator.constraint_validator'));
+    self::assertSame([['event' => 'onFlush']], $container->getDefinition(LoginConflictListener::class)->getTag('doctrine.event_listener'));
   }
 
   public function testTheParameters(): void

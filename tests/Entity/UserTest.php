@@ -20,6 +20,7 @@ use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
 use Austral\SecurityBundle\TwoFactor\TwoFactorStorage;
 use Doctrine\ORM\Mapping\Column;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class UserTest extends TestCase
@@ -33,7 +34,7 @@ final class UserTest extends TestCase
     self::assertTrue($user->isUser());
     self::assertFalse($user->getIsActive());
     self::assertSame(UserInterface::USER_INTERFACE_AUTO, $user->getInterfaceTheme());
-    self::assertSame($user->getId(), $user->getUserIdentifier(), 'Without username the id identifies the user.');
+    self::assertSame($user->getId(), $user->getUserIdentifier(), 'The id identifies the user.');
   }
 
   /**
@@ -139,7 +140,8 @@ final class UserTest extends TestCase
     $fromSession = unserialize($serialized);
     self::assertInstanceOf(User::class, $fromSession);
     self::assertSame($user->getId(), $fromSession->getId());
-    self::assertSame('jane', $fromSession->getUserIdentifier());
+    self::assertSame($user->getId(), $fromSession->getUserIdentifier());
+    self::assertSame('jane', $fromSession->getUsername());
     self::assertSame('jane@austral.dev', $fromSession->getEmail());
     self::assertSame(UserInterface::USER_TYPE_ADMIN, $fromSession->getTypeUser());
     self::assertTrue($fromSession->getIsActive());
@@ -176,14 +178,17 @@ final class UserTest extends TestCase
     self::assertFalse($fromSession->isEqualTo($user));
   }
 
-  public function testTheUserIsLoggedOutWhenItsUsernameChanges(): void
+  /**
+   * The session identifies the user by its id: its username is only what it types to log in.
+   */
+  public function testTheSessionIsKeptWhenTheUsernameChanges(): void
   {
     $user = $this->user();
     $fromSession = unserialize(serialize($user));
     self::assertInstanceOf(User::class, $fromSession);
 
     $user->setUsername('john');
-    self::assertFalse($fromSession->isEqualTo($user));
+    self::assertTrue($fromSession->isEqualTo($user));
   }
 
   public function testThePasswordReset(): void
@@ -371,6 +376,56 @@ final class UserTest extends TestCase
     $storage->useTotpStep($user, 1);
 
     return $user;
+  }
+
+  /**
+   * Colors of the avatar: a hexadecimal color only, it is written in a <style> of the administration.
+   *
+   * @return iterable<string, array{string|null, string|null}>
+   */
+  public static function avatarColors(): iterable
+  {
+    yield 'six digits' => ['#6FA8DC', '#6FA8DC'];
+    yield 'three digits' => ['#abc', '#abc'];
+    yield 'null' => [null, null];
+    yield 'empty' => ['', null];
+    yield 'name of a color' => ['red', null];
+    yield 'without #' => ['6FA8DC', null];
+    yield 'four digits' => ['#abcd', null];
+    yield 'eight digits' => ['#6FA8DCFF', null];
+    yield 'not hexadecimal' => ['#ggg', null];
+    yield 'rgb()' => ['rgb(0, 0, 0)', null];
+    yield 'line feed at the end' => ["#abc\n", null];
+    yield 'CSS injection' => ['red;} body{background:url(https://evil.test/x)}', null];
+    yield 'end of the style' => ['#abc</style><script>alert(1)</script>', null];
+  }
+
+  /**
+   * testTheAvatarColorIsAHexadecimalColor
+   *
+   * @param string|null $color
+   * @param string|null $expected
+   *
+   * @return void
+   */
+  #[DataProvider('avatarColors')]
+  public function testTheAvatarColorIsAHexadecimalColor(?string $color, ?string $expected): void
+  {
+    self::assertSame($expected, new User()->setAvatarColor($color)->getAvatarColor());
+  }
+
+  /**
+   * testAnAvatarColorSavedBeforeTheCheckIsNotGiven
+   * Doctrine writes the property without the setter.
+   *
+   * @return void
+   */
+  public function testAnAvatarColorSavedBeforeTheCheckIsNotGiven(): void
+  {
+    $user = new User();
+    new \ReflectionProperty(User::class, 'avatarColor')->setValue($user, 'red;} body{display:none}');
+
+    self::assertNull($user->getAvatarColor());
   }
 
   private function user(): User

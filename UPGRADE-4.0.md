@@ -90,6 +90,18 @@ ALTER TABLE austral_security_user
   ADD two_factor_version INT DEFAULT 0 NOT NULL;
 ```
 
+#### Groups that inherit from other groups
+
+`doctrine:migrations:diff` adds the table `austral_security_group_parent` and the column `is_shareable` of
+`austral_security_group`. **Run the migration before the new code is online**: the groups are read for the user of the session,
+nobody with a group can log in without them.
+
+An application with the rights by object checks "Can be used to share" on the groups to offer. The access already given does
+not change.
+
+A class that extends `GroupAdmin` with its own constructor gives `$translator` and `$groupClass` to the parent. A class that
+implements `GroupInterface` without extending `Group` adds the new methods.
+
 #### Tables of the rights by object
 
 They are needed only by the modules of admin-bundle with `objectRights: true`. When the entity `ObjectRight` exists in the
@@ -194,7 +206,8 @@ any more.
 | `getForgotPasswordToken()`, `setForgotPasswordToken()` | `PasswordResetManager` (`austral.security.password_reset`) |
 | `UserEntityManager::updatePassword()` | saving the user (`PasswordListener`) or `austral.security.password_updater` |
 | `UserEntityManager::deleteUser($user)` | `delete($user)` |
-| `UserProvider::loadUserByUsername()` | `loadUserByIdentifier()` (email, username or id) |
+| `UserProvider::loadUserByUsername()` | `loadUserByIdentifier()` (the id, then the email or the username) |
+| `getUserIdentifier()`: the username | the id (see "Identifier of the user") |
 | `RoleEntityManager::selectRoles()`: `Collection` | `array<string, RoleInterface>` indexed by role |
 | `getTypeUser(): ?string` | `string`; `setTypeUser()` refuses an unknown type |
 | `Repository\Base\BaseUserEntityRepository` | `Austral\EntityBundle\Repository\EntityRepository` |
@@ -250,6 +263,67 @@ of his groups), he is logged out at his next request, and so are the sessions th
 request logs the user out. A class with its own `__serialize()` or `isEqualTo()` calls the parent; code of the application that
 compared the roles can be removed.
 
+### Identifier of the user
+
+`User::getUserIdentifier()` returns the id of the user, no longer its username: a username or an email can be chosen by a user,
+the id cannot. The login typed in the forms does not change: the email (case insensitive) or the username.
+
+- The open sessions are kept. The "remember me" cookies, the login links sent before the update and the trusted devices of
+  the two-factor authentication are refused once: the user logs in again and gives his two-factor code again.
+- `security.yaml`: nothing to change. `login_link.signature_properties` and `remember_me.signature_properties` sign the id
+  with the other properties. `_switch_user` still takes the email or the username (or the id).
+- `#[CurrentUser]`, `$security->getUser()` and `app.user` give the user, as before. What read the identifier gives the id now:
+  `$token->getUserIdentifier()`, `$user->getUserIdentifier()`, `app.user.userIdentifier` in Twig, the `username` of the logs of
+  the security of Symfony. To show the user, use `app.user` (its name), `getUsername()` or `getEmail()`.
+- A value saved with the identifier (an author column, a log of the application) holds the username before the update and the
+  id after it: compare with `getUsername()`, or migrate the values to the id.
+- A user class that does not extend `User` returns a value the user cannot choose, as `User` does.
+
+```php
+// Before
+$article->setAuthor($security->getUser()->getUserIdentifier()); // the username
+
+// After
+$article->setAuthor($security->getUser()->getUserIdentifier()); // the id
+$name = $security->getUser()->getUsername();                     // what to show
+```
+
+### A login gives one account only
+
+A username or an email can no longer be the id, the email or the username of another account, compared trimmed and case
+insensitive. The forms of the back office show the message `errors.login.used` on the field, `austral:security:user` refuses
+the new user, and anything else that saves the user (API, import) gets a `LoginConflictException` before the database. Add
+the constraint `Austral\SecurityBundle\Validator\UniqueLogin` to the forms of the application that write a username or an
+email (registration...):
+
+```php
+use Austral\SecurityBundle\Validator\UniqueLogin;
+
+$builder->add('email', EmailType::class, ['constraints' => [new UniqueLogin(userId: $user->getId())]]);
+```
+
+The accounts already in conflict in the database are not changed. Find them before the update:
+
+```sql
+SELECT a.id, a.username, a.email, b.id AS other_id
+FROM austral_security_user a
+JOIN austral_security_user b ON b.id <> a.id
+WHERE LOWER(TRIM(a.username)) IN (LOWER(TRIM(b.username)), LOWER(TRIM(b.email)), LOWER(b.id))
+   OR LOWER(TRIM(a.email)) IN (LOWER(TRIM(b.username)), LOWER(TRIM(b.email)), LOWER(b.id));
+```
+
+Then change the username or the email of one of the two accounts, as root in the back office. Until then, the form of such an
+account is refused with the message, its other changes are saved as before, and its login gives the account whose email it
+is.
+
+A class that implements `UserEntityManagerInterface` adds `retrieveLoginConflict(string $value, string $excludeId)`.
+
+### Color of the avatar
+
+`User::setAvatarColor()` keeps a hexadecimal color only (`#rgb` or `#rrggbb`, `UserInterface::AVATAR_COLOR_PATTERN`), null
+otherwise; `getAvatarColor()` gives null for another value saved before. Find these values with
+`SELECT id, avatar_color FROM austral_security_user WHERE avatar_color IS NOT NULL` and set them again.
+
 ### Command `austral:security:user`
 
 | Before | After |
@@ -258,6 +332,7 @@ compared the roles can be removed.
 | `--no-interaction` without `--password` creates a user who cannot log in | an error, no user is created |
 | `--no-interaction` without `--password` tells that the user is updated | an error, unless the type or the status changes |
 | Any text is accepted as an email | the email of a new user must be a valid address |
+| The username or the email of a new user can be the login of another account | an error, no user is created |
 
 ```bash
 # Before
@@ -281,6 +356,7 @@ The date of the last link is in the cache pool `cache.app`: with several servers
 | An administrator changes the email of any user he can edit | the email of a user with the method `email` is changed by a root user only |
 | An administrator changes the email, the username and the password of any user he can edit, root users excepted | only when he has all the roles of this user (`ROLE_USER_ACCESS` excepted) |
 | Any text is accepted as an email | the email must be a valid address |
+| The username or the email can be the login of another account | refused, with the message `errors.login.used` |
 
 The rules of the modules are checked again before the save: a field added back by a listener or an Admin class gives an
 `AccessDeniedException`.

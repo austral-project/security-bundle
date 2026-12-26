@@ -36,6 +36,17 @@ interface UserEntityManagerInterface extends EntityManagerORMInterface
 
   public function retrieveByLogin(string $login): ?UserInterface;
 
+  /**
+   * retrieveLoginConflict
+   * Another user whose id, email or username is this value, compared trimmed and case insensitive.
+   *
+   * @param string $value     A username or an email
+   * @param string $excludeId Id of the user who has this value, empty for a value that belongs to nobody yet
+   *
+   * @return UserInterface|null
+   */
+  public function retrieveLoginConflict(string $value, string $excludeId): ?UserInterface;
+
   public function retrieveUserById(string $id): ?UserInterface;
 
   public function retrieveByPasswordResetSelector(string $selector): ?UserInterface;

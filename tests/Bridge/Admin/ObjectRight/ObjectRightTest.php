@@ -198,6 +198,8 @@ final class ObjectRightTest extends ObjectRightWebTestCase
     $orphan = $this->object($class, 'orphan');
     $url = "/austral-admin/{$module}/{$orphan}/edit";
     $this->seeAllTheObjects();
+    $this->findGroup('editors')->setIsShareable(true);
+    $this->doctrine()->flush();
     $admin = $this->findUser('admin')->getId();
     $group = $this->findGroup('editors')->getId();
     $this->login('editor');

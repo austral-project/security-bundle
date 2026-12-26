@@ -39,8 +39,40 @@ final class UserProviderTest extends TestCase
 
     self::assertSame($jane->getId(), $this->provider->loadUserByIdentifier('jane@austral.dev')->getId());
     self::assertSame($jane->getId(), $this->provider->loadUserByIdentifier('jane')->getId());
-    // The identifier of a login link or a remember-me cookie of a user without username.
+    // The identifier of the session, of a login link or of a remember-me cookie.
     self::assertSame($jane->getId(), $this->provider->loadUserByIdentifier($jane->getId())->getId());
+  }
+
+  /**
+   * testTheIdentifierGivesBackItsOwnAccount
+   * The username of the attacker is the email of root, saved before UniqueLogin: his identifier (the id) gives back his own
+   * account, never root, and the id of root gives root.
+   *
+   * @return void
+   */
+  public function testTheIdentifierGivesBackItsOwnAccount(): void
+  {
+    $root = $this->kit->user('root@austral.dev', 'secret', 'root');
+    $attacker = $this->kit->user('attacker@austral.dev', 'secret', 'root@austral.dev');
+    $this->kit->clear();
+
+    self::assertSame($attacker->getId(), $this->provider->loadUserByIdentifier($attacker->getUserIdentifier())->getId());
+    self::assertSame($root->getId(), $this->provider->loadUserByIdentifier($root->getUserIdentifier())->getId());
+  }
+
+  /**
+   * testTheIdComesBeforeTheLogin
+   * A username that is the id of another account (saved before UniqueLogin) does not take its identifier.
+   *
+   * @return void
+   */
+  public function testTheIdComesBeforeTheLogin(): void
+  {
+    $root = $this->kit->user('root@austral.dev', 'secret', 'root');
+    $this->kit->user('attacker@austral.dev', 'secret', $root->getId());
+    $this->kit->clear();
+
+    self::assertSame($root->getId(), $this->provider->loadUserByIdentifier($root->getId())->getId());
   }
 
   public function testAnUnknownUser(): void
@@ -68,7 +100,8 @@ final class UserProviderTest extends TestCase
 
     $refreshed = $this->provider->refreshUser($fromSession);
     self::assertSame($jane->getId(), $refreshed->getId());
-    self::assertSame('jane.doe', $refreshed->getUserIdentifier());
+    self::assertSame('jane.doe', $refreshed->getUsername());
+    self::assertSame($jane->getId(), $refreshed->getUserIdentifier(), 'The identifier does not change with the username.');
   }
 
   public function testADisabledUserIsRefreshed(): void

@@ -121,4 +121,26 @@ final class RepositoryTest extends TestCase
     self::assertSame('ROLE_EDIT', $this->kit->roles->create(['role' => 'ROLE_EDIT'])->getRole());
     self::assertSame('editors', $this->kit->groups->create(['keyname' => 'editors'])->getKeyname());
   }
+
+  /**
+   * testALoginConflict
+   * Another account whose id, email or username is the value, trimmed and case insensitive; the account itself is left out.
+   *
+   * @return void
+   */
+  public function testALoginConflict(): void
+  {
+    $root = $this->kit->user('Root@Austral.dev', 'secret', 'Root');
+    $jane = $this->kit->user('jane@austral.dev', 'secret', 'jane');
+    $this->kit->clear();
+
+    foreach (['root@austral.dev', ' ROOT ', 'root', strtoupper($root->getId())] as $value)
+    {
+      self::assertSame($root->getId(), $this->kit->users->retrieveLoginConflict($value, $jane->getId())?->getId(), $value);
+      self::assertNull($this->kit->users->retrieveLoginConflict($value, $root->getId()), "{$value}: the account itself.");
+    }
+    self::assertSame($root->getId(), $this->kit->users->retrieveLoginConflict('root', '')?->getId(), 'A value that belongs to nobody yet.');
+    self::assertNull($this->kit->users->retrieveLoginConflict('john', $jane->getId()));
+    self::assertNull($this->kit->users->retrieveLoginConflict('  ', ''));
+  }
 }

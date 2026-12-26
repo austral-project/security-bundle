@@ -63,6 +63,14 @@ class UserEntityManager extends EntityManager implements UserEntityManagerInterf
     return $this->userRepository()->retrieveByLogin($login);
   }
 
+  /**
+   * {@inheritDoc}
+   */
+  public function retrieveLoginConflict(string $value, string $excludeId): ?UserInterface
+  {
+    return $this->userRepository()->retrieveLoginConflict($value, $excludeId);
+  }
+
   public function retrieveUserById(string $id): ?UserInterface
   {
     return $this->userRepository()->retrieveUserById($id);

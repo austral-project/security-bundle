@@ -48,6 +48,8 @@ services:
       $roleTree: '@Austral\AdminBundle\Security\RoleTree'
       $roleEntityManager: '@Austral\SecurityBundle\EntityManager\RoleEntityManager'
       $authorizationChecker: '@security.authorization_checker'
+      $translator: '@translator'
+      $groupClass: '%austral.entity.group.class%'
     tags:
       - { name: austral.admin }
 

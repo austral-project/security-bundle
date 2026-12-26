@@ -12,6 +12,24 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Added
 
+- The web debug toolbar and the profiler of Symfony show the username of the user, not his identifier, which is his id (`ProfilerTokenStorage`)
+- Groups that inherit from other groups: `Group::getParents()`, `addParent()`, `removeParent()`, `getAllParents()`, table `austral_security_group_parent`; field "Inherits from" and inherited roles shown in the module of the groups. See UPGRADE-4.0: the migration comes before the new code
+- `Group::getIsShareable()` / `setIsShareable()` (column `is_shareable`, false by default): the groups offered to share an object. An object given to a group is open to the groups that inherit from it (`OwnerObjectRight::groups()`)
+- Option `objectRightsSharing` of a module of admin-bundle: the owner of an object shares it with his own groups
+- A username or an email gives one account only: it cannot be the id, the email or the username of another account, compared
+  trimmed and case insensitive (the values of the account itself are allowed: a username can be its own email)
+  - Constraint `Validator\UniqueLogin` (`UniqueLoginValidator`, tag `validator.constraint_validator`), option `userId`
+    (the user who has the value; without it, the object validated or nobody); message `errors.login.used` (en/fr, domains
+    `validators` and `austral`)
+  - On the fields `username` and `email` of the modules of the users and administrators (`AbstractUserAdmin`) and of
+    "my account" (`AccountAdmin`)
+  - `austral:security:user` refuses to create a user whose username or email is the login of another account
+  - `Listener\LoginConflictListener` (Doctrine `onFlush`): a new or changed username or email that is the login or the id
+    of another account stops the flush with a `LoginConflictException`, whatever saves the user (API, import...); the
+    users of the same flush are compared with their values in memory
+  - `UserRepository::retrieveLoginConflict()` and `UserEntityManagerInterface::retrieveLoginConflict()`
+  - Dependency symfony/validator
+- `UserInterface::AVATAR_COLOR_PATTERN`: the color of an avatar is a hexadecimal color (`#rgb` or `#rrggbb`)
 - Rights by object of the modules of admin-bundle (option `objectRights`): a user works on the objects that he owns and on those of his groups. See the README, "Rights by object"
   - Entity `ObjectRight` (mapped superclass, interface, repository, `ObjectRightEntityManager`, skeleton), tables `austral_security_object_right` and `austral_security_object_right_group`; optional, needed only when a module enables the option
   - Configuration `austral_security.entities.object_right`
@@ -74,6 +92,18 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Changed
 
+- **BREAKING**: `GroupInterface::getRolesArray()` also has the roles of the parents, `getRoles()` has the own ones only; `GroupInterface` has `getParents()`, `addParent()`, `removeParent()`, `getAllParents()`, `getIsShareable()` and `setIsShareable()`
+- **BREAKING**: `GroupAdmin::__construct()` takes `$translator` and `$groupClass`
+- **BREAKING**: only the groups with `isShareable` are offered in the rights by object
+- **BREAKING** `User::getUserIdentifier()` returns the id of the user, never its username: the session, the "remember me"
+  cookies, the login links and the trusted devices of the two-factor authentication identify the user by a value he cannot
+  choose. The "remember me" cookies, the login links not used yet and the trusted devices made before the update are
+  refused once (the user logs in again, and gives his two-factor code again); the open sessions are kept, also when the
+  username changes
+- **BREAKING** `UserProvider::loadUserByIdentifier()` looks for the id first, then for the email (case insensitive) or the
+  username: an identifier always gives back its own account
+- **BREAKING** `UserEntityManagerInterface::retrieveLoginConflict()`: a class that implements the interface adds it
+- `austral:security:user`: the username of a new user is trimmed
 - **BREAKING** `User::isEqualTo()` compares the roles (type, roles and groups) with those of the login: a user whose roles
   change is logged out at his next request, and gets his new rights when he logs in again. The sessions opened before the
   update are read without error; the users who have roles or groups log in again once
@@ -139,6 +169,13 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- Security: a user could take as username the email of another account, root included. His identifier in the session was
+  then the email of root, and everything that reloads a user by its identifier ("remember me" cookie, login link...) gave
+  root. The identifier is the id, and a login gives one account only (see Added and Changed). The
+  accounts already in conflict in the database are not changed: see UPGRADE-4.0
+- Security: the color of the avatar (`avatarColor`) was written in a `<style>` of the administration without check, any CSS
+  could be added. `User::setAvatarColor()` keeps a hexadecimal color only, `getAvatarColor()` gives null for another value
+  saved before
 - Form of a new administrator: no type was chosen, and saving it raised an error 500. The type of the module (`admin`) is
   chosen when the form opens, and an empty type is refused with a message
 - `AbstractUserAdmin::isRoot()` answered yes to an administrator who was giving himself the type root, with a column or a field

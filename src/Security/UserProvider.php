@@ -25,9 +25,9 @@ use Symfony\Component\Security\Core\User\UserProviderInterface;
 /**
  * Austral User Provider.
  *
- * Loads a user by its email (case insensitive), its username or its id (the identifier of a user without
- * username), and reloads it by its id. A disabled user is refused by the UserChecker at login and logged
- * out by User::isEqualTo() once logged in.
+ * Loads a user by its id (its identifier: session, "remember me" cookie, login link, trusted device), then by its email
+ * (case insensitive) or its username (the login of the form), and reloads it by its id. A disabled user is refused by the
+ * UserChecker at login and logged out by User::isEqualTo() once logged in.
  *
  * @implements UserProviderInterface<UserInterface>
  *
@@ -43,13 +43,19 @@ final class UserProvider implements UserProviderInterface, PasswordUpgraderInter
   }
 
   /**
-   * @param string $identifier
+   * loadUserByIdentifier
+   * The id first: the identifier given by getUserIdentifier() always gives back its own account, also when the username or
+   * the email of another account is this text (saved before UniqueLogin). Then the login typed in the form.
+   *
+   * @param string $identifier The id, the email or the username
    *
    * @return UserInterface
+   *
+   * @throws UserNotFoundException when no user has this id nor this login
    */
   public function loadUserByIdentifier(string $identifier): UserInterface
   {
-    $user = $this->users->retrieveByLogin($identifier) ?? $this->users->retrieveUserById($identifier);
+    $user = $this->users->retrieveUserById($identifier) ?? $this->users->retrieveByLogin($identifier);
     if (null === $user)
     {
       $exception = new UserNotFoundException(\sprintf('No user "%s".', $identifier));

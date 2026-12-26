@@ -38,6 +38,7 @@ use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
+use Austral\SecurityBundle\Validator\UniqueLogin;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\PersistentCollection;
@@ -215,9 +216,10 @@ abstract class AbstractUserAdmin extends Admin
     if (!$self)
     {
       $canChangeLogin = $event->isCreate() || $this->canChangeLogin($user);
-      $username = $this->requiredText();
+      // A login gives one account only: not the id, the email or the username of another account
+      $username = $this->requiredText([new UniqueLogin(userId: $user->getId())]);
       $username['form_options']['disabled'] = !$canChangeLogin;
-      $email = $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5)]);
+      $email = $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5), new UniqueLogin(userId: $user->getId())]);
       $email['form_options']['disabled'] = !$canChangeLogin || !$this->canChangeEmail($user);
       $mapper->addFieldset('password', 'fieldset.connexionInformation')
         ->addGroup('login')
@@ -249,7 +251,11 @@ abstract class AbstractUserAdmin extends Admin
           'multiple' => true,
           'expanded' => false,
           'by_reference' => false,
-          'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')->orderBy('g.name', 'ASC'),
+          // The roles and the parents of every group are read by the filter below
+          'query_builder' => fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')
+            ->leftJoin('g.roles', 'roles')->addSelect('roles')
+            ->leftJoin('g.parents', 'parents')->addSelect('parents')
+            ->orderBy('g.name', 'ASC'),
           'choice_filter' => fn (?GroupInterface $group): bool => null === $group || $this->canGiveGroup($group),
         ],
       ]));

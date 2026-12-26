@@ -22,6 +22,7 @@ use Austral\AdminBundle\Event\ObjectAdminEvent;
 use Austral\AdminBundle\Event\QueryAdminEvent;
 use Austral\AdminBundle\Security\RoleTree;
 use Austral\FilterBundle\Filter\SearchFilter;
+use Austral\FormBundle\Field\EntityField;
 use Austral\FormBundle\Field\SwitchField;
 use Austral\FormBundle\Field\TextField;
 use Austral\ListBundle\Column\ValueColumn;
@@ -29,11 +30,15 @@ use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\EntityManager\RoleEntityManager;
+use Doctrine\Common\Collections\Collection;
+use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\PersistentCollection;
+use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\String\Slugger\AsciiSlugger;
 use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Austral Group Admin.
@@ -58,11 +63,15 @@ class GroupAdmin extends Admin
    * @param RoleTree                      $roleTree
    * @param RoleEntityManager             $roleEntityManager
    * @param AuthorizationCheckerInterface $authorizationChecker
+   * @param TranslatorInterface           $translator
+   * @param class-string<GroupInterface>  $groupClass
    */
   public function __construct(
     private readonly RoleTree $roleTree,
     private readonly RoleEntityManager $roleEntityManager,
     private readonly AuthorizationCheckerInterface $authorizationChecker,
+    private readonly TranslatorInterface $translator,
+    private readonly string $groupClass,
   ) {
   }
 
@@ -102,7 +111,7 @@ class GroupAdmin extends Admin
       ->add(new ValueColumn('name'))
       ->add(new ValueColumn('keyname'))
       ->add(new ValueColumn('roles', ['getter' => static fn (GroupInterface $group): string => (string) \count($group->getRolesArray())]));
-    $this->restrictRowActions($event->getMapper(), fn (object|array|null $group = null): bool => $group instanceof GroupInterface && $this->canChangeRoles($group->getRoles()->toArray()));
+    $this->restrictRowActions($event->getMapper(), fn (object|array|null $group = null): bool => $group instanceof GroupInterface && $this->canChangeRoles($group->getRolesArray()));
   }
 
   /**
@@ -125,14 +134,31 @@ class GroupAdmin extends Admin
     $mapper = $event->getMapper();
     $mapper->addFieldset('generalInformation', 'fieldset.generalInformation')
       ->add(TextField::create('name', ['required' => true, 'constraints' => [new NotBlank()], 'form_options' => ['empty_data' => '']]))
-      ->add(TextField::create('keyname', ['auto_constraints' => false, 'helper' => 'helpers.keyname', 'form_options' => ['empty_data' => '']]));
+      ->add(TextField::create('keyname', ['auto_constraints' => false, 'helper' => 'helpers.keyname', 'form_options' => ['empty_data' => '']]))
+      ->add(SwitchField::create('isShareable', ['helper' => 'helpers.isShareable']));
 
     $group = $event->getObject();
-    if (!$event->isCreate() && $group instanceof GroupInterface && !$this->canChangeRoles($group->getRoles()->toArray()))
+    if (!$event->isCreate() && $group instanceof GroupInterface && !$this->canChangeRoles($group->getRolesArray()))
     {
       return;
     }
     $fieldset = $mapper->addFieldset('roles', 'fieldset.permissions');
+    $fieldset->add(EntityField::create('parents', $this->groupClass, [
+      'helper' => 'helpers.groupParents',
+      'allow' => ['create' => false, 'edit' => false],
+      'form_options' => [
+        'multiple' => true,
+        'expanded' => false,
+        'by_reference' => false,
+        // The roles and the parents of every group are read by the filter below
+        'query_builder' => static fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('g')
+          ->leftJoin('g.roles', 'roles')->addSelect('roles')
+          ->leftJoin('g.parents', 'parents')->addSelect('parents')
+          ->orderBy('g.name', 'ASC'),
+        'choice_filter' => fn (?GroupInterface $parent): bool => null === $parent || ($group instanceof GroupInterface && $this->canInherit($group, $parent)),
+      ],
+    ]));
+    $inherited = $group instanceof GroupInterface ? $this->inheritedRoles($group) : [];
     foreach ($this->roleTree->modules() as $module)
     {
       $definition = $module['definition'];
@@ -141,14 +167,18 @@ class GroupAdmin extends Admin
       {
         continue;
       }
-      $group = $fieldset->addGroup(str_replace('/', '-', $definition->getPath()), "pages.names.{$definition->getTranslationKey()}.plural");
+      $fields = $fieldset->addGroup(str_replace('/', '-', $definition->getPath()), "pages.names.{$definition->getTranslationKey()}.plural");
       foreach ($roles as $role => $action)
       {
         $name = $this->roleTree->name($definition, $action);
-        $group->add(SwitchField::create($role, [
+        $parents = $inherited[$role] ?? [];
+        $fields->add(SwitchField::create($role, [
           'label' => "roles.{$action}",
           'mapped' => true,
-          'getter' => static fn (GroupInterface $group): bool => \in_array($role, $group->getRolesArray(), true),
+          // An inherited role is on and cannot be removed here: a disabled field is never written
+          'helper' => $parents ? $this->translator->trans('helpers.inheritedRole', ['%groups%' => implode(', ', $parents)], 'austral') : null,
+          'form_options' => ['disabled' => [] !== $parents],
+          'getter' => fn (GroupInterface $group): bool => [] !== $parents || $this->hasRole($group, $role),
           'setter' => function (GroupInterface &$group, mixed $value) use ($role, $name): void {
             $this->setRole($group, $role, $name, (bool) $value);
           },
@@ -162,7 +192,8 @@ class GroupAdmin extends Admin
    *
    * @return void
    *
-   * @throws AccessDeniedException when the roles of a group that has a role the user does not have change
+   * @throws AccessDeniedException when the roles or the parents of a group that has a role the user does not have change, or
+   *                               when a parent added has such a role
    */
   protected function formSaveBefore(FormAdminEvent $event): void
   {
@@ -176,13 +207,26 @@ class GroupAdmin extends Admin
       $group->setKeyname(new AsciiSlugger()->slug($group->getName(), '_')->lower()->toString());
     }
     // The switches left out by configureFormMapper(), checked again: the application can add them back
-    $roles = $group->getRoles();
-    $current = $roles->toArray();
-    $originals = $roles instanceof PersistentCollection ? $roles->getSnapshot() : [];
-    if (!$event->isCreate() && !$this->canChangeRoles($originals)
-      && (\count($current) !== \count($originals) || !array_all($current, static fn (RoleInterface $role): bool => \in_array($role, $originals, true))))
+    $originalRoles = $this->originals($group->getRoles());
+    $originalParents = $this->originals($group->getParents());
+    if (!$event->isCreate() && ($this->isChanged($group->getRoles(), $originalRoles) || $this->isChanged($group->getParents(), $originalParents)))
     {
-      throw new AccessDeniedException('You cannot change the roles of a group that has roles you do not have.');
+      $names = array_map(static fn (RoleInterface $role): string => $role->getRole(), $originalRoles);
+      foreach ($originalParents as $parent)
+      {
+        array_push($names, ...$parent->getRolesArray());
+      }
+      if (!$this->canChangeRoles($names))
+      {
+        throw new AccessDeniedException('You cannot change the roles of a group that has roles you do not have.');
+      }
+    }
+    foreach ($group->getParents() as $parent)
+    {
+      if (!\in_array($parent, $originalParents, true) && !$this->hasRoles($parent))
+      {
+        throw new AccessDeniedException(\sprintf('The group "%s" has roles you do not have.', $parent->getKeyname()));
+      }
     }
   }
 
@@ -198,7 +242,7 @@ class GroupAdmin extends Admin
   protected function deleteBefore(ObjectAdminEvent $event): void
   {
     $group = $event->getObject();
-    if ($group instanceof GroupInterface && !$this->canChangeRoles($group->getRoles()->toArray()))
+    if ($group instanceof GroupInterface && !$this->canChangeRoles($group->getRolesArray()))
     {
       throw new AccessDeniedException('You cannot delete a group that has roles you do not have.');
     }
@@ -216,7 +260,7 @@ class GroupAdmin extends Admin
   protected function duplicateBefore(ObjectAdminEvent $event): void
   {
     $source = $event->getSource();
-    if ($source instanceof GroupInterface && !$this->canChangeRoles($source->getRoles()->toArray()))
+    if ($source instanceof GroupInterface && !$this->canChangeRoles($source->getRolesArray()))
     {
       throw new AccessDeniedException('You cannot duplicate a group that has roles you do not have.');
     }
@@ -226,21 +270,108 @@ class GroupAdmin extends Admin
    * canChangeRoles
    * The rule of AbstractUserAdmin::canChangeLogin(), ROLE_USER_ACCESS left out too.
    *
-   * @param array<array-key, mixed> $roles Roles of a group in the database
+   * @param list<string> $roles Names of the roles of a group, with those of its parents
    *
    * @return bool
    */
   private function canChangeRoles(array $roles): bool
   {
-    foreach ($roles as $role)
+    return array_all($roles, fn (string $role): bool => UserInterface::ROLE_USER_ACCESS === $role || $this->authorizationChecker->isGranted($role));
+  }
+
+  /**
+   * canInherit
+   * Neither the group itself nor one that inherits from it, and a user attaches only a group whose roles he has. A parent
+   * the group already has stays in the list: the form must not lose it.
+   *
+   * @param GroupInterface $group
+   * @param GroupInterface $parent
+   *
+   * @return bool
+   */
+  private function canInherit(GroupInterface $group, GroupInterface $parent): bool
+  {
+    return $group->getParents()->contains($parent)
+      || ($group !== $parent && !\in_array($group, $parent->getAllParents(), true) && $this->hasRoles($parent));
+  }
+
+  /**
+   * hasRoles
+   * A parent gives its roles: the rule of AbstractUserAdmin::canGiveGroup(), without exception for ROLE_USER_ACCESS.
+   *
+   * @param GroupInterface $parent
+   *
+   * @return bool True when the user has all the roles of the group and of its parents
+   */
+  private function hasRoles(GroupInterface $parent): bool
+  {
+    return array_all($parent->getRolesArray(), fn (string $role): bool => $this->authorizationChecker->isGranted($role));
+  }
+
+  /**
+   * inheritedRoles
+   *
+   * @param GroupInterface $group
+   *
+   * @return array<string, list<string>> Role => names of the groups that give it
+   */
+  private function inheritedRoles(GroupInterface $group): array
+  {
+    $inherited = [];
+    foreach ($group->getAllParents() as $parent)
     {
-      if ($role instanceof RoleInterface && UserInterface::ROLE_USER_ACCESS !== $role->getRole() && !$this->authorizationChecker->isGranted($role->getRole()))
+      foreach ($parent->getRoles() as $role)
       {
-        return false;
+        $inherited[$role->getRole()][] = $parent->getName();
       }
     }
 
-    return true;
+    return $inherited;
+  }
+
+  /**
+   * hasRole
+   *
+   * @param GroupInterface $group
+   * @param string         $role
+   *
+   * @return bool True when the group itself has the role, whatever its parents
+   */
+  private function hasRole(GroupInterface $group, string $role): bool
+  {
+    return $group->getRoles()->exists(static fn (int $key, RoleInterface $entity): bool => $role === $entity->getRole());
+  }
+
+  /**
+   * originals
+   *
+   * @template T of object
+   *
+   * @param Collection<int, T> $collection
+   *
+   * @return list<T> The entities of the collection in the database
+   */
+  private function originals(Collection $collection): array
+  {
+    // Before the snapshot: a collection not read yet has an empty one
+    $collection->toArray();
+
+    return $collection instanceof PersistentCollection ? array_values($collection->getSnapshot()) : [];
+  }
+
+  /**
+   * isChanged
+   *
+   * @template T of object
+   *
+   * @param Collection<int, T> $collection
+   * @param list<T>            $originals
+   *
+   * @return bool
+   */
+  private function isChanged(Collection $collection, array $originals): bool
+  {
+    return \count($collection) !== \count($originals) || !$collection->forAll(static fn (int $key, object $entity): bool => \in_array($entity, $originals, true));
   }
 
   /**
@@ -275,7 +406,7 @@ class GroupAdmin extends Admin
       $this->roleEntityManager->update($entity, false);
       $this->roles[$role] = $entity;
     }
-    if (!\in_array($role, $group->getRolesArray(), true))
+    if (!$this->hasRole($group, $role))
     {
       $group->addRole($entity);
     }

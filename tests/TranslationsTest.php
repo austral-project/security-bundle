@@ -50,6 +50,7 @@ final class TranslationsTest extends TestCase
       'errors.plainPassword.blank',
       'errors.currentPassword.invalid',
       'errors.role.format',
+      'errors.login.used',
     ] as $key)
     {
       yield $key => [$key];

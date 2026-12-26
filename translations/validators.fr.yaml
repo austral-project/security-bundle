@@ -7,3 +7,5 @@ errors:
     invalid:                                    Le mot de passe actuel n'est pas valide.
   role:
     format:                                     Une permission commence par « ROLE_ » suivi de majuscules, de chiffres et de « _ ».
+  login:
+    used:                                       Cette valeur est déjà l'identifiant d'un autre compte.

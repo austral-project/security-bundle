@@ -48,6 +48,8 @@ errors:
     blank:                                      Le mot de passe est obligatoire.
   role:
     format:                                     Une permission commence par « ROLE_ » suivi de majuscules, de chiffres et de « _ ».
+  login:
+    used:                                       Cette valeur est déjà l'identifiant d'un autre compte.
 
 authentication:
   login:                                        Email // Nom d'utilisateur
@@ -87,6 +89,10 @@ fields:
     entitled:                                   Propriétaire
   objectRightGroups:
     entitled:                                   Groupes ayant accès
+  parents:
+    entitled:                                   Hérite de
+  isShareable:
+    entitled:                                   Utilisable pour le partage
 
 helpers:
   currentPassword:                              Nécessaire pour changer l’email ou le mot de passe.
@@ -94,6 +100,11 @@ helpers:
   keyname:                                      Calculée à partir du nom si elle est vide.
   objectRightOwner:                             Le propriétaire peut travailler sur cet élément, dans la limite de ses droits sur le module.
   objectRightGroups:                            Les utilisateurs de ces groupes aussi, dans la limite de leurs droits sur le module.
+  objectRightSharing:                           Les utilisateurs de ces groupes peuvent travailler sur cet élément, dans la limite de leurs droits sur le module.
+  objectRightSharingOthers:                     Les utilisateurs de ces groupes peuvent travailler sur cet élément, dans la limite de leurs droits sur le module. D’autres groupes, choisis par un responsable, y ont aussi accès.
+  groupParents:                                 Le groupe a aussi toutes les permissions de ces groupes. Enregistrez pour les voir ci-dessous.
+  inheritedRole:                                'Hérité de : %groups%'
+  isShareable:                                  Le groupe est proposé dans l’accès à un élément. Sinon, il ne sert qu’à donner des permissions.
 
 roles:
   list:                                         Accès

@@ -56,7 +56,7 @@ final class LoginLinkRequesterTest extends TestCase
     self::assertSame([['user' => $user, 'request' => $request]], $this->handler->created);
     self::assertCount(1, $this->requested);
     self::assertSame($user, $this->requested[0]->getUser());
-    self::assertSame('https://austral.dev/admin/login-link?user=jane', $this->requested[0]->getUrl());
+    self::assertSame("https://austral.dev/admin/login-link?user={$user->getId()}", $this->requested[0]->getUrl());
     self::assertEquals(new \DateTimeImmutable('2026-11-25 10:10:00'), $this->requested[0]->getExpiresAt());
   }
 

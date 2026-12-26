@@ -35,8 +35,9 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * The rights of the objects of the admin modules with the object rights enabled:
  * - an object created or duplicated belongs to its author (the groups of the source are not copied);
- * - the fieldset of the owner and of the groups in the form, for the users with the role _ALL_OBJECTS only: it is not
- *   built for the others, a value they would send is never read.
+ * - the fieldset of the owner and of the groups in the form, for the users with the role _ALL_OBJECTS; with the option
+ *   "objectRightsSharing" of the module, the owner has the groups only, among his own ones. It is not built for the others, a
+ *   value they would send is never read.
  * The right is persisted before the save of the object: both are written by the same flush. The id of an object made by
  * the database is known after this flush only: its right is saved just after, by a second one.
  *
@@ -54,6 +55,21 @@ final class ObjectRightListener implements ResetInterface
    * @var \WeakMap<object, ObjectRightInterface>
    */
   private \WeakMap $edited;
+
+  /**
+   * Owners submitted, by object: given to the right just before the save. After a form refused, a later flush of the
+   * request saves nothing. In an array: a WeakMap does not tell a null value from a missing one.
+   *
+   * @var \WeakMap<object, array{UserInterface|null}>
+   */
+  private \WeakMap $owners;
+
+  /**
+   * Groups submitted, by object, as the owners.
+   *
+   * @var \WeakMap<object, list<GroupInterface>>
+   */
+  private \WeakMap $groups;
 
   /**
    * Rights of the new objects whose id is not known yet, by object.
@@ -87,6 +103,8 @@ final class ObjectRightListener implements ResetInterface
   public function reset(): void
   {
     $this->edited = new \WeakMap();
+    $this->owners = new \WeakMap();
+    $this->groups = new \WeakMap();
     $this->pending = new \WeakMap();
   }
 
@@ -111,7 +129,8 @@ final class ObjectRightListener implements ResetInterface
 
   /**
    * configureForm
-   * Listener of AdminEvents::FORM_CONFIGURE: the fieldset of the right.
+   * Listener of AdminEvents::FORM_CONFIGURE: the fieldset of the right. With the option "objectRightsSharing" of the module,
+   * the owner of the object has the field of the groups, limited to his own ones.
    *
    * @param FormAdminEvent $event
    *
@@ -121,13 +140,27 @@ final class ObjectRightListener implements ResetInterface
   {
     $module = $event->getModule();
     $object = $event->getObject();
-    if (!$module->getDefinition()->isObjectRightsEnabled() || !$module->isGranted(ModuleAction::ALL_OBJECTS))
+    if (!$module->getDefinition()->isObjectRightsEnabled())
     {
       return;
     }
+    $all = $module->isGranted(ModuleAction::ALL_OBJECTS);
+    if (!$all && !$module->getDefinition()->isObjectRightsSharingEnabled())
+    {
+      return;
+    }
+    $user = $this->currentUser();
     $right = $event->isCreate() ? null : $this->rights->retrieveByObject($object);
-    $right ??= $this->newRight($module, $event->isCreate() ? $this->currentUser() : null);
+    $right ??= $this->newRight($module, $event->isCreate() ? $user : null);
+    if (!$all)
+    {
+      $this->configureSharing($event, $right, $user);
+
+      return;
+    }
     $this->edited[$object] = $right;
+    // The groups the right already has stay in the list: the form must not lose them
+    $groupIds = $this->ids($right->getGroups()->toArray());
 
     $event->getMapper()->addFieldset(self::FIELDSET, 'fieldset.objectRight', Fieldset::POSITION_RIGHT)
       ->add(EntityField::create(self::FIELD_OWNER, $this->userClass, [
@@ -135,20 +168,103 @@ final class ObjectRightListener implements ResetInterface
         'allow' => ['create' => false, 'edit' => false],
         'query_builder' => fn (EntityRepository $repository): QueryBuilder => $this->owners($repository, $right->getOwner()),
         'getter' => static fn (): ?UserInterface => $right->getOwner(),
-        'setter' => static function (object &$object, ?UserInterface $owner) use ($right): void {
-          $right->setOwner($owner);
+        'setter' => function (object &$object, ?UserInterface $owner): void {
+          $this->owners[$object] = [$owner];
         },
       ]))
       ->add(EntityField::create(self::FIELD_GROUPS, $this->groupClass, [
         'helper' => 'helpers.objectRightGroups',
         'allow' => ['create' => false, 'edit' => false],
-        'query_builder' => static fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('root')->orderBy('root.name', 'ASC'),
+        'query_builder' => static fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('root')
+          ->where('root.isShareable = true OR root.id IN (:groupIds)')
+          ->setParameter('groupIds', $groupIds ?: [''])
+          ->orderBy('root.name', 'ASC'),
         'getter' => static fn (): array => array_values($right->getGroups()->toArray()),
-        'setter' => static function (object &$object, iterable $groups) use ($right): void {
-          $right->setGroups($groups);
+        'setter' => function (object &$object, iterable $groups): void {
+          $this->submitGroups($object, $groups);
         },
         'form_options' => ['multiple' => true, 'expanded' => false],
       ]));
+  }
+
+  /**
+   * configureSharing
+   * The groups of the right for the owner of the object: his groups that can be used to share. The other groups, chosen by
+   * a user with the role _ALL_OBJECTS, are kept and not shown.
+   *
+   * @param FormAdminEvent       $event
+   * @param ObjectRightInterface $right
+   * @param UserInterface|null   $user
+   *
+   * @return void
+   */
+  private function configureSharing(FormAdminEvent $event, ObjectRightInterface $right, ?UserInterface $user): void
+  {
+    // No object of a user is without right: without one, the form only describes the fields (schema of mcp-bundle), nothing
+    // is saved
+    $isDescription = !$event->isCreate() && '' === $right->getObjectId();
+    if (null === $user || (!$isDescription && $user->getId() !== $right->getOwner()?->getId()))
+    {
+      return;
+    }
+    $current = array_values($right->getGroups()->toArray());
+    $currentIds = $this->ids($current);
+    $choices = array_values(array_filter($this->ownerObjectRight->groups($user), static fn (GroupInterface $group): bool => $group->getIsShareable() || \in_array($group->getId(), $currentIds, true)));
+    if ([] === $choices)
+    {
+      return;
+    }
+    $choiceIds = $this->ids($choices);
+    $kept = array_values(array_filter($current, static fn (GroupInterface $group): bool => !\in_array($group->getId(), $choiceIds, true)));
+    if (!$isDescription)
+    {
+      $this->edited[$event->getObject()] = $right;
+    }
+
+    $event->getMapper()->addFieldset(self::FIELDSET, 'fieldset.objectRight', Fieldset::POSITION_RIGHT)
+      ->add(EntityField::create(self::FIELD_GROUPS, $this->groupClass, [
+        'helper' => $kept ? 'helpers.objectRightSharingOthers' : 'helpers.objectRightSharing',
+        'allow' => ['create' => false, 'edit' => false],
+        'query_builder' => static fn (EntityRepository $repository): QueryBuilder => $repository->createQueryBuilder('root')
+          ->where('root.id IN (:groupIds)')
+          ->setParameter('groupIds', $choiceIds)
+          ->orderBy('root.name', 'ASC'),
+        'getter' => static fn (): array => array_values(array_filter($right->getGroups()->toArray(), static fn (GroupInterface $group): bool => \in_array($group->getId(), $choiceIds, true))),
+        'setter' => function (object &$object, iterable $groups) use ($kept): void {
+          $this->submitGroups($object, $groups, $kept);
+        },
+        'form_options' => ['multiple' => true, 'expanded' => false],
+      ]));
+  }
+
+  /**
+   * submitGroups
+   *
+   * @param object                   $object
+   * @param iterable<GroupInterface> $groups
+   * @param list<GroupInterface>     $kept   Groups of the right that are not in the field
+   *
+   * @return void
+   */
+  private function submitGroups(object $object, iterable $groups, array $kept = []): void
+  {
+    foreach ($groups as $group)
+    {
+      $kept[] = $group;
+    }
+    $this->groups[$object] = $kept;
+  }
+
+  /**
+   * ids
+   *
+   * @param array<array-key, GroupInterface> $groups
+   *
+   * @return list<string>
+   */
+  private function ids(array $groups): array
+  {
+    return array_values(array_map(static fn (GroupInterface $group): string => $group->getId(), $groups));
   }
 
   /**
@@ -169,6 +285,14 @@ final class ObjectRightListener implements ResetInterface
     }
     $object = $event->getObject();
     $right = $this->edited[$object] ?? null;
+    if (null !== $right && isset($this->owners[$object]))
+    {
+      $right->setOwner($this->owners[$object][0]);
+    }
+    if (null !== $right && isset($this->groups[$object]))
+    {
+      $right->setGroups($this->groups[$object]);
+    }
     if ($event->isCreate())
     {
       $this->assign($object, $right ?? $this->newRight($module, $this->currentUser()));

@@ -41,6 +41,12 @@ interface UserInterface extends SymfonyUserInterface, PasswordAuthenticatedUserI
   public const string ROLE_ADMIN_ACCESS = 'ROLE_ADMIN_ACCESS';
   public const string ROLE_USER_ACCESS = 'ROLE_USER_ACCESS';
 
+  /**
+   * Color of the avatar: a hexadecimal color only (#rgb or #rrggbb). It is written in a <style> of the administration, any
+   * other text could change its CSS.
+   */
+  public const string AVATAR_COLOR_PATTERN = '/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/iD';
+
   public function isSuperAdmin(): bool;
 
   public function isAdmin(): bool;
@@ -85,8 +91,20 @@ interface UserInterface extends SymfonyUserInterface, PasswordAuthenticatedUserI
 
   public function setAvatar(?string $avatar): self;
 
+  /**
+   * getAvatarColor
+   *
+   * @return string|null A color that matches AVATAR_COLOR_PATTERN, null otherwise
+   */
   public function getAvatarColor(): ?string;
 
+  /**
+   * setAvatarColor
+   *
+   * @param string|null $avatarColor Kept only when it matches AVATAR_COLOR_PATTERN, null otherwise
+   *
+   * @return self
+   */
   public function setAvatarColor(?string $avatarColor): self;
 
   public function getLanguage(): ?string;

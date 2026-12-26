@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Repository;
 
 use Austral\EntityBundle\Repository\EntityRepository;
+use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Doctrine\ORM\QueryBuilder;
 
@@ -62,6 +63,32 @@ class UserRepository extends EntityRepository
     }
 
     return $found;
+  }
+
+  /**
+   * retrieveLoginConflict
+   * Another user whose id, email or username is this value, compared trimmed and case insensitive: a value gives one account
+   * only (UniqueLogin, LoginConflictListener).
+   *
+   * @param string $value     A username or an email
+   * @param string $excludeId Id of the user who has this value, empty for a value that belongs to nobody yet
+   *
+   * @return UserInterface|null
+   */
+  public function retrieveLoginConflict(string $value, string $excludeId): ?UserInterface
+  {
+    $value = mb_strtolower(trim($value));
+    if ('' === $value)
+    {
+      return null;
+    }
+
+    return $this->first($this->createQueryBuilder('root')
+      ->where('root.id != :id')
+      ->andWhere('LOWER(TRIM(root.email)) = :value OR LOWER(TRIM(root.username)) = :value OR LOWER(root.id) = :value')
+      ->setParameter('id', $excludeId)
+      ->setParameter('value', $value)
+      ->setMaxResults(1));
   }
 
   /**
@@ -122,10 +149,53 @@ class UserRepository extends EntityRepository
     {
       if ($user instanceof UserInterface)
       {
+        $this->loadParents($user);
+
         return $user;
       }
     }
 
     return null;
+  }
+
+  /**
+   * loadParents
+   * The parents of the groups and their roles, one query by level instead of two by group: the user of the session is read
+   * at each request.
+   *
+   * @param UserInterface $user
+   *
+   * @return void
+   */
+  private function loadParents(UserInterface $user): void
+  {
+    $groups = $user->getGroups()->toArray();
+    $loaded = [];
+    while ([] !== $groups)
+    {
+      $ids = array_map(static fn (GroupInterface $group): string => $group->getId(), array_values($groups));
+      $loaded += array_flip($ids);
+      $this->getEntityManager()->createQueryBuilder()
+        ->select('g', 'parents', 'roles')
+        ->from($this->getClassMetadata()->getAssociationTargetClass('groups'), 'g')
+        ->leftJoin('g.parents', 'parents')
+        ->leftJoin('parents.roles', 'roles')
+        ->where('g.id IN (:ids)')
+        ->setParameter('ids', $ids)
+        ->getQuery()
+        ->getResult();
+      $parents = [];
+      foreach ($groups as $group)
+      {
+        foreach ($group->getParents() as $parent)
+        {
+          if (!isset($loaded[$parent->getId()]))
+          {
+            $parents[$parent->getId()] = $parent;
+          }
+        }
+      }
+      $groups = $parents;
+    }
   }
 }

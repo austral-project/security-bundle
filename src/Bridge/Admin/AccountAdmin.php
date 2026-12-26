@@ -26,6 +26,7 @@ use Austral\FormBundle\Layout\Fieldset;
 use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
+use Austral\SecurityBundle\Validator\UniqueLogin;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -142,8 +143,8 @@ class AccountAdmin extends Admin
         ->add(TextField::create('lastname'))
       ->end()
       ->addGroup('login')
-        ->add(TextField::create('username', $this->requiredText()))
-        ->add(TextField::create('email', $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5)])))
+        ->add(TextField::create('username', $this->requiredText([new UniqueLogin(userId: $user->getId())])))
+        ->add(TextField::create('email', $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5), new UniqueLogin(userId: $user->getId())])))
       ->end();
 
     $mapper->addFieldset('password', 'fieldset.password')

@@ -88,7 +88,8 @@ and number of uses set there), as for `remember_me`.
 ### Users, roles and groups
 
 A user has a type (`root`, `admin` or `user`, giving `ROLE_ROOT`, `ROLE_ADMIN_ACCESS` or `ROLE_USER_ACCESS`), its
-own roles and the roles of its groups. A root user has all the rights: the `RootVoter` grants him every role.
+own roles and the roles of its groups, with those of their parents. A root user has all the rights: the `RootVoter` grants him
+every role.
 Two exceptions: the attributes that tell how the user logged in (`IS_AUTHENTICATED_*`, `IS_REMEMBERED`,
 `IS_IMPERSONATOR`, `PUBLIC_ACCESS`) are left to the voters of Symfony, and a root user has no right between the
 password and the two-factor code.
@@ -114,6 +115,32 @@ and `--password` to create him or to change his password: the command fails with
 The login is the email (case insensitive) or the username. A disabled user cannot log in, and a user whose
 password or roles change (type, roles, groups) or who is disabled is logged out at its next request: a right is removed
 from the open sessions too.
+
+The identifier of a user (`getUserIdentifier()`: session, "remember me" cookie, login link, trusted device) is its id, never a
+value he chooses. The web debug toolbar of Symfony shows the username. A login gives one account only: a username or an email cannot be the id, the email or the username of
+another account, compared trimmed and case insensitive. The forms of the back office and `austral:security:user` refuse it
+with a message, and `LoginConflictListener` stops any other save before the database (`LoginConflictException`). Add the
+constraint `UniqueLogin` to the forms of the application that write a username or an email:
+
+```php
+use Austral\SecurityBundle\Validator\UniqueLogin;
+
+$builder->add('email', EmailType::class, ['constraints' => [new UniqueLogin(userId: $user->getId())]]);
+```
+
+The color of the avatar is a hexadecimal color (`#rgb` or `#rrggbb`): `setAvatarColor()` keeps nothing else.
+
+#### Groups that inherit from other groups
+
+A group can have parents (`Inherits from` in its form): it has their roles, with its own ones. "Contributor Nantes" inherits
+from "Contributor" and adds a role; a role given to "Contributor" later is given to both.
+
+- The roles are only added: a group cannot remove an inherited role. In the form, such a role is on, disabled, with the name
+  of the groups that give it.
+- A parent can have parents too. A loop is refused (`Group::addParent()` throws a `\LogicException`).
+- `$group->getRoles()` has the own roles, `$group->getRolesArray()` the names of all the roles, `$group->getAllParents()` every
+  parent.
+- When a parent is deleted, its children stay and lose its roles.
 
 ### Password reset
 
@@ -348,6 +375,14 @@ What happens then:
 - The user who creates or duplicates an object is its owner. The groups of the source are not copied.
 - The form of an object has the fieldset "Access to this object" (owner and groups), only for a user with `_ALL_OBJECTS`.
   The owners offered are the active administrators; the root users are offered to a root user only.
+- The groups offered are those with "Can be used to share" (`Group::setIsShareable()`), off by default, and those the object
+  already has. **Check it on at least one group, otherwise the list is empty.** It changes the list only: a group without it
+  keeps the access already given. A group without any role can be a team, only used to share.
+- An object given to a group is open to the users of the groups that inherit from it. Given to "Contributor", it is open to
+  "Contributor Nantes"; given to "Contributor Nantes", it is not open to "Contributor".
+- With `objectRightsSharing: true` on the module, the owner of an object has this fieldset too, with the groups only: his
+  groups and their parents, when they can be used to share. The other groups of the object, chosen by a user with
+  `_ALL_OBJECTS`, are kept and a text says that they exist. A user who has access by a group does not change the sharing.
 - A right gives no role: the owner of a page still needs `ROLE_PAGES_EDIT` to change it.
 - A right belongs to the object, not to the module: it is the same in every module of the same entity.
 - When the owner is deleted, the object has no owner. When a group is deleted, it leaves the rights.
@@ -392,8 +427,8 @@ is loaded only when `AustralAdminBundle` is enabled; the login pages are in admi
 
 - **Administrators** (types admin and root) and **users** (type user): list, filters, export CSV / JSON, the
   switch "enabled" in the list.
-- **Groups**: the roles of the admin modules as switches, by module; a role missing in the database is created
-  when it is given.
+- **Groups**: the groups it inherits from, the roles of the admin modules as switches, by module; a role missing in the
+  database is created when it is given. The switch "Can be used to share" is for the rights by object.
 - **Roles**: the roles saved in the database.
 
 A user who is not root does not see the root users, does not give the type root, gives only the groups and the
@@ -404,7 +439,8 @@ The account of a user who has a role he does not have is protected: he does not 
 its status, its type, its roles nor its groups, and does not delete nor duplicate it. `ROLE_USER_ACCESS`, the role of the
 type user, is left out. The fields and the actions are hidden, and the requests sent by hand are refused (403, or 422 for a
 field that is not in the form). In the same way, he does not change the roles of a group that has a role he does not have,
-does not delete nor duplicate it, and does not delete a role he does not have. "Delete all" (`truncate: true`, disabled by
+does not delete nor duplicate it, does not attach it as a parent, and does not delete a role he does not have. The roles that
+come from the parents count as the others. "Delete all" (`truncate: true`, disabled by
 default) stops with a 403 at the first protected account or group: by batches of 100, the previous batches are deleted.
 
 A group or a role he has entirely can still be changed or deleted, also when one of its users has more rights than him.

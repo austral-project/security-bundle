@@ -75,6 +75,17 @@ services:
   austral.security.password.listener:
     alias: Austral\SecurityBundle\Listener\PasswordListener
 
+##### Login: a username or an email gives one account only
+  Austral\SecurityBundle\Validator\UniqueLoginValidator:
+    arguments:
+      $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'
+    tags:
+      - { name: validator.constraint_validator }
+
+  Austral\SecurityBundle\Listener\LoginConflictListener:
+    tags:
+      - { name: doctrine.event_listener, event: onFlush }
+
   Austral\SecurityBundle\Password\PasswordResetManager:
     arguments:
       $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'

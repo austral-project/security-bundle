@@ -7,3 +7,5 @@ errors:
     invalid:                                    The current password is not valid.
   role:
     format:                                     A role starts with "ROLE_" followed by capital letters, digits and "_".
+  login:
+    used:                                       This value is already the login of another account.
