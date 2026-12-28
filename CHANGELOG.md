@@ -67,8 +67,8 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
   `password_reset.request_interval`
 - `PasswordResetManager` (`austral.security.password_reset`): reset link with a selector and a verifier (only
-  the SHA-256 hash of the verifier is saved), expiry, one use, one link per request interval, no user
-  enumeration; events `SecurityEvents::PASSWORD_RESET_REQUESTED` and `SecurityEvents::PASSWORD_RESET`
+  the SHA-256 hash of the verifier is saved), expiry, one use (even by two requests at the same time), one link per
+  request interval, no user enumeration; events `SecurityEvents::PASSWORD_RESET_REQUESTED` and `SecurityEvents::PASSWORD_RESET`
 - `LoginLinkRequester` (`austral.security.login_link`): login link of a firewall (Symfony `login_link`),
   `isEnabled($firewall)` and `request($firewall, $login, $request)`, event `SecurityEvents::LOGIN_LINK_REQUESTED`;
   the handlers of the firewalls with `login_link` are found by `LoginLinkHandlerPass` (tag

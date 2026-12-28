@@ -19,6 +19,7 @@ use Austral\SecurityBundle\Event\PasswordResetEvent;
 use Austral\SecurityBundle\Event\PasswordResetRequestedEvent;
 use Austral\SecurityBundle\Event\SecurityEvents;
 use Austral\SecurityBundle\Exception\InvalidPasswordResetTokenException;
+use Doctrine\DBAL\Types\Types;
 use Psr\Clock\ClockInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -27,7 +28,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  *
  * A token is a selector (to find the user) followed by a verifier. Only the selector and the SHA-256 of
  * the verifier are stored, with the expiry date: a copy of the database gives no usable link. The token
- * is compared in constant time and can be used once.
+ * is compared in constant time and can be used once, even by two requests at the same time.
  *
  * request() gives no clue whether the user exists. A new request within the request interval sends
  * nothing: the pages that call request() should also limit the requests (rate limiter).
@@ -126,7 +127,8 @@ final class PasswordResetManager
 
   /**
    * Sets the new password of the user of a valid token, clears the token and dispatches
-   * SecurityEvents::PASSWORD_RESET.
+   * SecurityEvents::PASSWORD_RESET. The token is used and the password saved in the same transaction: a second
+   * request waits for the first one, then is refused, and the token stays valid when the password is not saved.
    *
    * @param string $token
    * @param string $plainPassword
@@ -142,9 +144,15 @@ final class PasswordResetManager
       throw new \InvalidArgumentException('The new password cannot be empty.');
     }
     $user = $this->verify($token) ?? throw new InvalidPasswordResetTokenException();
-    $user->setPlainPassword($plainPassword);
-    $user->clearPasswordReset();
-    $this->users->updateUser($user);
+    $this->users->getDoctrineEntityManager()->getConnection()->transactional(function () use ($user, $plainPassword): void {
+      if (!$this->useToken($user))
+      {
+        throw new InvalidPasswordResetTokenException();
+      }
+      $user->setPlainPassword($plainPassword);
+      $user->clearPasswordReset();
+      $this->users->updateUser($user);
+    });
     $this->dispatcher->dispatch(new PasswordResetEvent($user), SecurityEvents::PASSWORD_RESET);
 
     return $user;
@@ -156,6 +164,34 @@ final class PasswordResetManager
   public function getLifetime(): int
   {
     return $this->lifetime;
+  }
+
+  /**
+   * useToken
+   * Clears the token read by verify() with a conditional update of the database, not with the entity: only one request
+   * changes the row.
+   *
+   * @param UserInterface $user
+   *
+   * @return bool False when the token was used, replaced or has expired since it was read
+   *
+   * @throws \LogicException when the entity manager of the users has no class
+   */
+  private function useToken(UserInterface $user): bool
+  {
+    return 1 === $this->users->getDoctrineEntityManager()->createQueryBuilder()
+      ->update($this->users->getClass() ?? throw new \LogicException('The entity manager of the users has no class.'), 'root')
+      ->set('root.passwordResetSelector', 'NULL')
+      ->set('root.passwordResetHash', 'NULL')
+      ->set('root.passwordResetExpiresAt', 'NULL')
+      ->where('root.id = :id')
+      ->andWhere('root.passwordResetHash = :hash')
+      ->andWhere('root.passwordResetExpiresAt > :now')
+      ->setParameter('id', $user->getId())
+      ->setParameter('hash', $user->getPasswordResetHash())
+      ->setParameter('now', $this->now(), Types::DATETIME_IMMUTABLE)
+      ->getQuery()
+      ->execute();
   }
 
   /**

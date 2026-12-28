@@ -20,6 +20,8 @@ use Austral\SecurityBundle\Exception\InvalidPasswordResetTokenException;
 use Austral\SecurityBundle\Password\PasswordResetManager;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
+use Doctrine\ORM\Event\PostLoadEventArgs;
+use Doctrine\ORM\Events;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -176,6 +178,74 @@ final class PasswordResetManagerTest extends TestCase
     self::assertSame($user->getPassword(), $saved);
   }
 
+  /**
+   * testATokenUsedByAnotherRequestSinceItWasReadIsRefused
+   * The other request saves its password once this one has read the user, with a token that is still valid.
+   *
+   * @return void
+   */
+  public function testATokenUsedByAnotherRequestSinceItWasReadIsRefused(): void
+  {
+    $id = $this->kit->user('jane@austral.dev', 'old')->getId();
+    $token = $this->token('jane@austral.dev');
+    $this->kit->clear();
+    $this->kit->doctrine->getEventManager()->addEventListener(Events::postLoad, new class {
+      /**
+       * postLoad
+       *
+       * @param PostLoadEventArgs $event
+       *
+       * @return void
+       */
+      public function postLoad(PostLoadEventArgs $event): void
+      {
+        $event->getObjectManager()
+          ->createQuery(\sprintf("UPDATE %s user SET user.password = 'other', user.passwordResetSelector = NULL, user.passwordResetHash = NULL, user.passwordResetExpiresAt = NULL", User::class))
+          ->execute();
+      }
+    });
+
+    try
+    {
+      $this->manager->reset($token, 'new');
+      self::fail('The token is used once.');
+    }
+    catch (InvalidPasswordResetTokenException)
+    {
+      self::assertSame([], $this->reset);
+      self::assertSame('other', $this->savedPassword($id), 'The password of the other request is kept.');
+    }
+  }
+
+  /**
+   * testTheTokenStaysValidWhenThePasswordIsNotSaved
+   *
+   * @return void
+   */
+  public function testTheTokenStaysValidWhenThePasswordIsNotSaved(): void
+  {
+    $user = $this->kit->user('jane@austral.dev', 'old');
+    $password = $this->savedPassword($user->getId());
+    $token = $this->token('jane@austral.dev');
+    $fail = static fn (): never => throw new \RuntimeException('Not saved.');
+    $this->kit->dispatcher->addListener('austral.entity_manager.update', $fail);
+
+    try
+    {
+      $this->manager->reset($token, 'new');
+      self::fail('The password is not saved.');
+    }
+    catch (\RuntimeException $exception)
+    {
+      self::assertSame('Not saved.', $exception->getMessage());
+    }
+
+    self::assertSame([], $this->reset);
+    self::assertSame($password, $this->savedPassword($user->getId()));
+    $this->kit->clear();
+    self::assertNotNull($this->manager->verify($token));
+  }
+
   public function testNoResetWithAnInvalidToken(): void
   {
     $this->expectException(InvalidPasswordResetTokenException::class);
@@ -197,6 +267,19 @@ final class PasswordResetManagerTest extends TestCase
 
     $this->expectException(\InvalidArgumentException::class);
     new PasswordResetManager($this->kit->users, $this->kit->dispatcher, 0);
+  }
+
+  /**
+   * savedPassword
+   * The password of a user in the database, not in the identity map.
+   *
+   * @param string $id
+   *
+   * @return mixed
+   */
+  private function savedPassword(string $id): mixed
+  {
+    return $this->kit->doctrine->createQuery(\sprintf('SELECT user.password FROM %s user WHERE user.id = :id', User::class))->setParameter('id', $id)->getSingleScalarResult();
   }
 
   private function token(string $login): string
