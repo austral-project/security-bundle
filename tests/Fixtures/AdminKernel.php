@@ -30,6 +30,7 @@ use Austral\SecurityBundle\Tests\Fixtures\Admin\NoteAdmin;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Note;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\ObjectRight;
+use Austral\SecurityBundle\Tests\Fixtures\Entity\Passkey;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Ticket;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
@@ -54,7 +55,8 @@ use Symfony\UX\TwigComponent\TwigComponentBundle;
  * Application of the functional tests of the bridge with admin-bundle: the admin on SQLite, with the modules of
  * security-bundle only. The modules "note" and "ticket" are added by the tests of the object rights, their Admin and their
  * entity managers are always registered. With "security.two_factor" in the configuration of austral_admin,
- * SchebTwoFactorBundle and the firewall of the two-factor authentication.
+ * SchebTwoFactorBundle and the firewall of the two-factor authentication; with "security.passkey", "passkey" in the
+ * firewall.
  */
 final class AdminKernel extends Kernel
 {
@@ -63,8 +65,9 @@ final class AdminKernel extends Kernel
   /**
    * @param array<string, mixed> $adminConfig Merged into the configuration of austral_admin
    * @param bool                 $objectRight False: an application without the entity of the object rights
+   * @param bool                 $passkey     True: an application with the entity of the passkeys (always with "security.passkey")
    */
-  public function __construct(string $environment = 'test', bool $debug = false, private readonly array $adminConfig = [], private readonly bool $objectRight = true)
+  public function __construct(string $environment = 'test', bool $debug = false, private readonly array $adminConfig = [], private readonly bool $objectRight = true, private readonly bool $passkey = false)
   {
     parent::__construct($environment, $debug);
   }
@@ -100,7 +103,7 @@ final class AdminKernel extends Kernel
 
   public function getCacheDir(): string
   {
-    return sys_get_temp_dir().'/austral-security-admin-tests/'.md5(serialize([$this->adminConfig, $this->objectRight])).'/cache';
+    return sys_get_temp_dir().'/austral-security-admin-tests/'.md5(serialize([$this->adminConfig, $this->objectRight, $this->passkey])).'/cache';
   }
 
   public function getLogDir(): string
@@ -121,6 +124,16 @@ final class AdminKernel extends Kernel
   private function isTwoFactorEnabled(): bool
   {
     return true === ($this->adminConfig['security']['two_factor'] ?? false);
+  }
+
+  /**
+   * isPasskeyEnabled
+   *
+   * @return bool
+   */
+  private function isPasskeyEnabled(): bool
+  {
+    return true === ($this->adminConfig['security']['passkey'] ?? false);
   }
 
   protected function configureContainer(ContainerBuilder $container, LoaderInterface $loader): void
@@ -154,7 +167,7 @@ final class AdminKernel extends Kernel
         ],
       ]);
       $container->loadFromExtension('austral_security', [
-        'entities' => ['user' => User::class, 'role' => Role::class, 'group' => Group::class] + ($this->objectRight ? ['object_right' => ObjectRight::class] : []),
+        'entities' => ['user' => User::class, 'role' => Role::class, 'group' => Group::class] + ($this->objectRight ? ['object_right' => ObjectRight::class] : []) + ($this->passkey || $this->isPasskeyEnabled() ? ['passkey' => Passkey::class] : []),
         'two_factor' => ['encryption_key' => SecurityKit::ENCRYPTION_KEY],
       ]);
       $container->loadFromExtension('security', [
@@ -179,6 +192,10 @@ final class AdminKernel extends Kernel
             'check_path' => 'austral_admin_security_two_factor_check',
             'default_target_path' => 'austral_admin_index',
             'enable_csrf' => true,
+          ]] : []) + ($this->isPasskeyEnabled() ? ['passkey' => [
+            'login_path' => 'austral_admin_security_login',
+            'check_path' => 'austral_admin_security_passkey_check',
+            'default_target_path' => 'austral_admin_index',
           ]] : []),
         ],
         'access_control' => [

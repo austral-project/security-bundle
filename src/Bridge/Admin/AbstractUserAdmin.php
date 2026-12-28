@@ -37,6 +37,7 @@ use Austral\ListBundle\Column\ValueColumn;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\Passkey\PasskeyManager;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
 use Austral\SecurityBundle\Validator\UniqueLogin;
 use Doctrine\Common\Collections\Collection;
@@ -73,6 +74,8 @@ abstract class AbstractUserAdmin extends Admin
    * @param list<string>                  $languages            Languages of the interface
    * @param AdminUrlGenerator|null        $urls
    * @param bool                          $twoFactorEnabled     austral_admin.security.two_factor
+   * @param bool                          $passkeyEnabled       austral_admin.security.passkey
+   * @param PasskeyManager|null           $passkeys             Null without the entity Passkey
    */
   public function __construct(
     protected readonly TokenStorageInterface $tokenStorage,
@@ -82,6 +85,8 @@ abstract class AbstractUserAdmin extends Admin
     protected readonly array $languages = ['en', 'fr'],
     protected readonly ?AdminUrlGenerator $urls = null,
     protected readonly bool $twoFactorEnabled = false,
+    protected readonly bool $passkeyEnabled = false,
+    protected readonly ?PasskeyManager $passkeys = null,
   ) {
   }
 
@@ -263,6 +268,7 @@ abstract class AbstractUserAdmin extends Admin
 
     $this->configureTypeFields($event);
     $this->configureTwoFactorAction($event, $user);
+    $this->configurePasskeyAction($event, $user);
   }
 
   /**
@@ -286,6 +292,30 @@ abstract class AbstractUserAdmin extends Admin
       'label' => 'two_factor.reset.action',
       'granted' => $this->isRoot() && $user->getId() !== $this->currentUser()?->getId(),
       'attr' => ['data-confirm' => 'two_factor.reset.confirm', 'data-confirm-text' => 'two_factor.reset.confirm_text', 'data-confirm-color' => 'tertiary'],
+    ]));
+  }
+
+  /**
+   * configurePasskeyAction
+   * A root user removes the passkeys of a user who lost his device.
+   *
+   * @param FormAdminEvent $event
+   * @param UserInterface  $user
+   *
+   * @return void
+   */
+  protected function configurePasskeyAction(FormAdminEvent $event, UserInterface $user): void
+  {
+    if (null === $this->urls || !$this->passkeyEnabled || $event->isCreate() || true !== $this->passkeys?->hasPasskey($user))
+    {
+      return;
+    }
+    $event->getMapper()->addAction(new FormAction('passkeys-reset', [
+      'url' => $this->urls->route(AdminRouteLoader::ROUTE_PASSKEYS_RESET, ['id' => $user->getId()]),
+      'method' => FormAction::METHOD_POST,
+      'label' => 'passkey.reset.action',
+      'granted' => $this->isRoot() && $user->getId() !== $this->currentUser()?->getId(),
+      'attr' => ['data-confirm' => 'passkey.reset.confirm', 'data-confirm-text' => 'passkey.reset.confirm_text', 'data-confirm-color' => 'tertiary'],
     ]));
   }
 

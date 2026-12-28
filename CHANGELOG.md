@@ -80,6 +80,8 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   - `TwoFactorManager::isPasskeyRequired()`: a role needs the two-factor authentication, the user has a passkey but no method
   - Events `SecurityEvents::PASSKEY_ADDED` and `PASSKEY_REMOVED` (`PasskeyEvent`), exception `InvalidPasskeyException`
   - Command `austral:security:passkey <login>`: shows the passkeys of a user, `--remove` removes them all
+  - Bridge with admin-bundle: action "Remove the passkeys" on the page of another user, for a root user
+    (`AbstractUserAdmin::configurePasskeyAction()`)
   - Texts `Invalid passkey.` and `Log in with your passkey.` (en/fr, domain `security`)
   - Dependencies: symfony/serializer, web-auth/cose-lib and web-auth/webauthn-lib
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
@@ -171,8 +173,9 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   rules are checked again before the save (`AbstractUserAdmin::checkLogin()`)
 - **BREAKING** `AbstractUserAdmin::requiredText()` and `AccountAdmin::requiredText()` take `array $constraints = []`: a
   subclass that overrides one of them declares this argument
-- `AbstractUserAdmin::__construct()` takes two optional arguments, `$urls` (`AdminUrlGenerator`) and `$twoFactorEnabled`:
-  without them, the action that removes the two-factor authentication is not shown
+- `AbstractUserAdmin::__construct()` takes four optional arguments, `$urls` (`AdminUrlGenerator`), `$twoFactorEnabled`,
+  `$passkeyEnabled` and `$passkeys` (`PasskeyManager`): without them, the actions that remove the two-factor authentication
+  and the passkeys are not shown
 - The email of a user must be a valid address in the forms of the users, the administrators and "my account"
 - `User::isEqualTo()`: when the two-factor method of a user is enabled, replaced or removed, his other sessions are closed.
   The sessions opened before the update are kept

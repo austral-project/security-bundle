@@ -351,7 +351,7 @@ with a name and the date of its last use. The checks are those of
 [web-auth/webauthn-lib](https://github.com/web-auth/webauthn-lib), installed with the bundle.
 
 They are optional, and work with or without `SchebTwoFactorBundle`. This bundle has the login and the data, not the pages:
-those of the back office belong to admin-bundle.
+those of the back office belong to admin-bundle (`austral_admin.security.passkey: true`, section "Passkeys" of its README).
 
 #### Passkeys and required roles
 
@@ -490,8 +490,9 @@ cookies.
 
 #### A user who lost his device
 
-He logs in with another passkey, or with his password unless it is refused (see "Passkeys and required roles"). The command
-shows his passkeys, or removes them all and closes his sessions:
+He logs in with another passkey, or with his password unless it is refused (see "Passkeys and required roles"). In
+the back office, a root user removes his passkeys on his page (action "Remove the passkeys"). The command shows them, or
+removes them all and closes his sessions:
 
 ```bash
 php bin/console austral:security:passkey jane@austral.dev            # name, domain, dates
@@ -508,7 +509,7 @@ He then logs in with his password. When a method is required and he has none, he
   and so does a session opened before a change of `required_roles`. To close them, call `forgetTrustedDevices($user)` of
   `austral.security.two_factor`.
 - **Password reset**: a new password does not remove the passkeys. For an account that may be stolen, remove them too, with the
-  command or `removeAll($user)`.
+  action of the back office, the command or `removeAll($user)`.
 
 ### Rights by object
 
@@ -643,7 +644,8 @@ The roles of the modules are those of 3.1 (`ROLE_SECURITY_ADMIN_USERS`,
 On his own page in these modules, a user has no email, username nor password field: he changes them in "my account". Only
 a root user changes the email of a user who receives his two-factor codes by email. With
 `austral_admin.security.two_factor: true`, a root user has the action "Remove the two-factor authentication" on the page
-of another user who has a method.
+of another user who has a method. With `austral_admin.security.passkey: true`, he also has the action "Remove the passkeys"
+on the page of another user who has a passkey.
 
 The application changes or disables the modules in `config/packages/austral_admin.yaml`:
 

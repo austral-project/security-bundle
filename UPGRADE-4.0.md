@@ -415,7 +415,9 @@ new Callback(static fn (mixed $value, ExecutionContextInterface $context) => sel
 `AccountAdmin` has `getEvents()` and `formSaveBefore()`: a subclass that overrides one of them calls the parent.
 
 A subclass of `AbstractUserAdmin` with its own service definition gives `$urls` (`AdminUrlGenerator`) and `$twoFactorEnabled`
-(`%austral_admin.security.two_factor%`) to show the action that removes the two-factor authentication. Both are optional.
+(`%austral_admin.security.two_factor%`) to show the action that removes the two-factor authentication, `$passkeyEnabled`
+(`%austral_admin.security.passkey%`) and `$passkeys` (`@?Austral\SecurityBundle\Passkey\PasskeyManager`) to show the one that
+removes the passkeys. All of them are optional.
 
 ### Protected helper methods are no longer static
 

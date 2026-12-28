@@ -10,6 +10,8 @@ services:
       $languages: '%austral_admin.languages.interface%'
       $urls: '@Austral\AdminBundle\Routing\AdminUrlGenerator'
       $twoFactorEnabled: '%austral_admin.security.two_factor%'
+      $passkeyEnabled: '%austral_admin.security.passkey%'
+      $passkeys: '@?Austral\SecurityBundle\Passkey\PasskeyManager'
     tags:
       - { name: austral.admin }
 
@@ -22,6 +24,8 @@ services:
       $languages: '%austral_admin.languages.interface%'
       $urls: '@Austral\AdminBundle\Routing\AdminUrlGenerator'
       $twoFactorEnabled: '%austral_admin.security.two_factor%'
+      $passkeyEnabled: '%austral_admin.security.passkey%'
+      $passkeys: '@?Austral\SecurityBundle\Passkey\PasskeyManager'
     tags:
       - { name: austral.admin }
 
