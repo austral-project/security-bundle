@@ -50,6 +50,16 @@ final class SecurityEvents
    */
   public const string TWO_FACTOR_DISABLED = 'austral.security.two_factor.disabled';
 
+  /**
+   * PasskeyEvent: a user added a passkey.
+   */
+  public const string PASSKEY_ADDED = 'austral.security.passkey.added';
+
+  /**
+   * PasskeyEvent: a passkey of a user was removed, by himself or by an administrator.
+   */
+  public const string PASSKEY_REMOVED = 'austral.security.passkey.removed';
+
   private function __construct()
   {
   }

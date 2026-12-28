@@ -44,14 +44,17 @@
     "symfony/http-foundation": "^7.4",
     "symfony/http-kernel": "^7.4",
     "symfony/password-hasher": "^7.4",
-    "symfony/security-bundle": "^7.4",
+    "symfony/security-bundle": "^7.4.27",
     "symfony/security-core": "^7.4",
-    "symfony/security-http": "^7.4",
+    "symfony/security-http": "^7.4.27",
+    "symfony/serializer": "^7.4",
     "symfony/service-contracts": "^3.5",
     "symfony/translation-contracts": "^3.5",
     "symfony/uid": "^7.4",
     "symfony/validator": "^7.4",
-    "symfony/yaml": "^7.4"
+    "symfony/yaml": "^7.4",
+    "web-auth/cose-lib": "^4.9",
+    "web-auth/webauthn-lib": "^5.4"
   },
   "require-dev": {
     "austral/admin-bundle": "^4.0",

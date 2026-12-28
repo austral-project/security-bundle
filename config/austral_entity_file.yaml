@@ -4,7 +4,7 @@ parameters:
     avatar:
       name:  Avatar
       ratio: 1 / 1
-      picto: "austral-picto-user"
+      picto: "austral-picto/user"
 
   austral_entity_file.uploads.security_bundle:
     avatar:

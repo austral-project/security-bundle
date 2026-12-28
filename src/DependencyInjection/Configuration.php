@@ -21,9 +21,10 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
  * Austral Security Configuration.
  *
  * austral_security:
- *   entities:        classes of the application (user, role, group, object_right)
+ *   entities:        classes of the application (user, role, group, object_right, passkey)
  *   password_reset:  lifetime of a reset link and interval between two requests, in seconds
  *   two_factor:      two-factor authentication, with SchebTwoFactorBundle and "two_factor" in the firewall
+ *   passkey:         login with a passkey, with the entity Passkey and "passkey" in the firewall
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
@@ -45,6 +46,7 @@ class Configuration implements ConfigurationInterface
             ->scalarNode('role')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\Role')->end()
             ->scalarNode('group')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\Group')->end()
             ->scalarNode('object_right')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\ObjectRight')->info('Needed only by the admin modules with the object rights')->end()
+            ->scalarNode('passkey')->cannotBeEmpty()->defaultValue('App\Entity\Austral\SecurityBundle\Passkey')->info('Needed only by the firewalls with "passkey"')->end()
           ->end()
         ->end()
         ->arrayNode('password_reset')
@@ -91,6 +93,13 @@ class Configuration implements ConfigurationInterface
                 ->integerNode('interval')->min(60)->defaultValue(900)->info('Seconds')->end()
               ->end()
             ->end()
+          ->end()
+        ->end()
+        ->arrayNode('passkey')
+          ->addDefaultsIfNotSet()
+          ->children()
+            ->scalarNode('relying_party_id')->defaultNull()->info('Domain of the passkeys: the host of the page by default, a parent domain to share them between its subdomains')->end()
+            ->scalarNode('relying_party_name')->cannotBeEmpty()->defaultValue('Austral')->info('Name of the site, shown by some browsers')->end()
           ->end()
         ->end()
       ->end();

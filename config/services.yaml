@@ -50,7 +50,11 @@ services:
     alias: Austral\SecurityBundle\Security\UserProvider
     public: true
 
-  Austral\SecurityBundle\Security\UserChecker: ~
+  Austral\SecurityBundle\Security\UserChecker:
+    arguments:
+      $twoFactor: '@?Austral\SecurityBundle\TwoFactor\TwoFactorManager'
+      $requestStack: '@?request_stack'
+      $firewallMap: '@?security.firewall.map'
 
   austral.security.user_checker:
     alias: Austral\SecurityBundle\Security\UserChecker

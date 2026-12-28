@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\TwoFactor;
 
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\EntityManager\PasskeyEntityManager;
 use Austral\SecurityBundle\Event\SecurityEvents;
 use Austral\SecurityBundle\Event\TwoFactorEmailCodeRequestedEvent;
 use Austral\SecurityBundle\Event\TwoFactorEvent;
@@ -54,19 +55,20 @@ final class TwoFactorManager
   /**
    * TwoFactorManager constructor
    *
-   * @param TwoFactorStorage         $storage
-   * @param TwoFactorCipher          $cipher
-   * @param EventDispatcherInterface $dispatcher
-   * @param RoleHierarchyInterface   $roleHierarchy
-   * @param ClockInterface           $clock
-   * @param list<string>             $methods           Methods a user can enable
-   * @param string                   $issuer            Name of the account in the application
-   * @param list<string>             $requiredRoles     The users with one of these roles must enable a method
-   * @param int                      $recoveryCodes     Number of recovery codes
-   * @param int                      $emailCodeLifetime Seconds a code sent by email is valid
-   * @param int                      $emailCodeInterval Seconds before a new code can be sent
-   * @param int                      $attemptsLimit     Codes a user can give in the interval
-   * @param int                      $attemptsInterval  Seconds
+   * @param TwoFactorStorage          $storage
+   * @param TwoFactorCipher           $cipher
+   * @param EventDispatcherInterface  $dispatcher
+   * @param RoleHierarchyInterface    $roleHierarchy
+   * @param ClockInterface            $clock
+   * @param list<string>              $methods           Methods a user can enable
+   * @param string                    $issuer            Name of the account in the application
+   * @param list<string>              $requiredRoles     The users with one of these roles must enable a method
+   * @param int                       $recoveryCodes     Number of recovery codes
+   * @param int                       $emailCodeLifetime Seconds a code sent by email is valid
+   * @param int                       $emailCodeInterval Seconds before a new code can be sent
+   * @param int                       $attemptsLimit     Codes a user can give in the interval
+   * @param int                       $attemptsInterval  Seconds
+   * @param PasskeyEntityManager|null $passkeys          Null without the entity Passkey
    */
   public function __construct(
     private readonly TwoFactorStorage $storage,
@@ -82,6 +84,7 @@ final class TwoFactorManager
     private readonly int $emailCodeInterval = 60,
     private readonly int $attemptsLimit = 5,
     private readonly int $attemptsInterval = 900,
+    private readonly ?PasskeyEntityManager $passkeys = null,
   ) {
   }
 
@@ -115,11 +118,26 @@ final class TwoFactorManager
    * @param UserInterface $user
    *
    * @return bool True when the user must enable a method before anything else: he has none, or his method is no longer
-   *              one of the configuration
+   *              one of the configuration, and he has no passkey (isPasskeyRequired())
    */
   public function isSetupRequired(UserInterface $user): bool
   {
-    return !\in_array($user->getTwoFactorMethod(), $this->methods, true) && $this->isRequired($user);
+    return $this->isMethodMissing($user) && true !== $this->passkeys?->hasPasskey($user);
+  }
+
+  /**
+   * isPasskeyRequired
+   * Someone who only knows the password would enable his own method: this user logs in with his passkey, or an administrator
+   * removes it.
+   *
+   * @param UserInterface $user
+   *
+   * @return bool True when the user must log in with his passkey: a role needs the two-factor authentication and he has a
+   *              passkey but no method of the configuration
+   */
+  public function isPasskeyRequired(UserInterface $user): bool
+  {
+    return $this->isMethodMissing($user) && true === $this->passkeys?->hasPasskey($user);
   }
 
   /**
@@ -333,6 +351,18 @@ final class TwoFactorManager
     {
       $this->dispatcher->dispatch(new TwoFactorEvent($user, null, $previousMethod), SecurityEvents::TWO_FACTOR_DISABLED);
     }
+  }
+
+  /**
+   * isMethodMissing
+   *
+   * @param UserInterface $user
+   *
+   * @return bool True when a role of the user needs the two-factor authentication and he has no method of the configuration
+   */
+  private function isMethodMissing(UserInterface $user): bool
+  {
+    return !\in_array($user->getTwoFactorMethod(), $this->methods, true) && $this->isRequired($user);
   }
 
   /**

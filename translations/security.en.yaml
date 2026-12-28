@@ -1,0 +1,3 @@
+# Messages of the login page: the texts of the exceptions, as those of Symfony (domain "security")
+'Invalid passkey.':                             Invalid passkey.
+'Log in with your passkey.':                    Log in with your passkey.

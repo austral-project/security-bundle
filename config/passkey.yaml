@@ -1,0 +1,50 @@
+# Passkeys, loaded only when the entity of the application exists (AustralSecurityExtension). They log in on the firewalls
+# with "passkey" in security.yaml (PasskeyFactory).
+imports:
+  - { resource: two_factor_storage.yaml }
+
+services:
+
+  Austral\SecurityBundle\EntityManager\PasskeyEntityManager:
+    arguments:
+      $doctrineEntityManager: '@doctrine.orm.entity_manager'
+      $eventDispatcher: '@event_dispatcher'
+      $class: '%austral.entity.passkey.class%'
+
+  austral.entity_manager.passkey:
+    alias: Austral\SecurityBundle\EntityManager\PasskeyEntityManager
+    public: true
+
+  Austral\SecurityBundle\Passkey\PasskeyCeremony: ~
+
+  Austral\SecurityBundle\Passkey\PasskeyChallenges:
+    arguments:
+      $clock: '@clock'
+
+  Austral\SecurityBundle\Passkey\PasskeyManager:
+    arguments:
+      $passkeys: '@Austral\SecurityBundle\EntityManager\PasskeyEntityManager'
+      $storage: '@Austral\SecurityBundle\TwoFactor\TwoFactorStorage'
+      $ceremony: '@Austral\SecurityBundle\Passkey\PasskeyCeremony'
+      $challenges: '@Austral\SecurityBundle\Passkey\PasskeyChallenges'
+      $dispatcher: '@event_dispatcher'
+      $clock: '@clock'
+
+  austral.security.passkey:
+    alias: Austral\SecurityBundle\Passkey\PasskeyManager
+    public: true
+
+  # Parent of the authenticator of each firewall, which has the other arguments (PasskeyFactory)
+  Austral\SecurityBundle\Security\PasskeyAuthenticator:
+    abstract: true
+    arguments:
+      $passkeys: '@Austral\SecurityBundle\Passkey\PasskeyManager'
+      $httpUtils: '@security.http_utils'
+      $logger: '@?logger'
+
+  Austral\SecurityBundle\Command\PasskeyCommand:
+    arguments:
+      $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'
+      $passkeys: '@Austral\SecurityBundle\Passkey\PasskeyManager'
+    tags:
+      - { name: console.command, command: 'austral:security:passkey' }

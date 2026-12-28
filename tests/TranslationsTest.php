@@ -22,6 +22,7 @@ use Symfony\Component\Yaml\Yaml;
  * The messages of the constraints (domain validators): the same keys in English and in French, the keys used by the
  * code present. The two passwords that differ
  * (field.error.plainPassword.repeat) are a message of form-bundle.
+ * The messages of the login page (domain security): the texts of the exceptions, as those of Symfony.
  */
 #[CoversNothing]
 final class TranslationsTest extends TestCase
@@ -70,6 +71,28 @@ final class TranslationsTest extends TestCase
     foreach (['en', 'fr'] as $language)
     {
       self::assertNotSame('', trim($this->messages($language)[$key] ?? ''), "{$key} in validators.{$language}");
+    }
+  }
+
+  /**
+   * testTheMessagesOfTheLoginPage
+   *
+   * @return void
+   */
+  public function testTheMessagesOfTheLoginPage(): void
+  {
+    $keys = ['Invalid passkey.', 'Log in with your passkey.'];
+    $english = Yaml::parseFile(self::TRANSLATIONS.'/security.en.yaml');
+    $french = Yaml::parseFile(self::TRANSLATIONS.'/security.fr.yaml');
+
+    self::assertSame(array_combine($keys, $keys), $english);
+    self::assertIsArray($french);
+    self::assertSame($keys, array_keys($french));
+    foreach ($french as $key => $text)
+    {
+      self::assertIsString($text);
+      self::assertNotSame($key, $text);
+      self::assertStringContainsStringIgnoringCase('passkey', $text, 'The same word in French.');
     }
   }
 

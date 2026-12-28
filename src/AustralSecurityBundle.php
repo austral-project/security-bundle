@@ -15,8 +15,11 @@ namespace Austral\SecurityBundle;
 
 use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
 use Austral\SecurityBundle\DependencyInjection\Compiler\ObjectRightPass;
+use Austral\SecurityBundle\DependencyInjection\Compiler\PasskeyPass;
 use Austral\SecurityBundle\DependencyInjection\Compiler\ProfilerTokenStoragePass;
 use Austral\SecurityBundle\DependencyInjection\Compiler\TrustedDeviceKeyPass;
+use Austral\SecurityBundle\DependencyInjection\Security\PasskeyFactory;
+use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
@@ -36,9 +39,16 @@ class AustralSecurityBundle extends Bundle
   public function build(ContainerBuilder $container): void
   {
     parent::build($container);
+    // The authenticator "passkey" of the firewalls in security.yaml
+    $security = $container->hasExtension('security') ? $container->getExtension('security') : null;
+    if ($security instanceof SecurityExtension)
+    {
+      $security->addAuthenticatorFactory(new PasskeyFactory());
+    }
     $container->addCompilerPass(new LoginLinkHandlerPass());
     $container->addCompilerPass(new TrustedDeviceKeyPass());
     $container->addCompilerPass(new ProfilerTokenStoragePass());
+    $container->addCompilerPass(new PasskeyPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, PasskeyPass::PRIORITY);
     // After ModuleRegistryPass of admin-bundle: the options of the modules are known
     $container->addCompilerPass(new ObjectRightPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, ObjectRightPass::PRIORITY);
   }

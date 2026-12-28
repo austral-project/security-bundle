@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Tests\TwoFactor;
 
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\EntityManager\PasskeyEntityManager;
 use Austral\SecurityBundle\Event\SecurityEvents;
 use Austral\SecurityBundle\Event\TwoFactorEmailCodeRequestedEvent;
 use Austral\SecurityBundle\Event\TwoFactorEvent;
@@ -459,6 +460,51 @@ final class TwoFactorManagerTest extends TestCase
 
     $this->manager->disable($this->user);
     self::assertCount(2, $this->changes, 'No event when nothing was enabled.');
+  }
+
+  /**
+   * testAPasskeySatisfiesTheObligation
+   *
+   * @return void
+   */
+  public function testAPasskeySatisfiesTheObligation(): void
+  {
+    $manager = $this->kit->twoFactor($this->clock, ['requiredRoles' => [UserInterface::ROLE_USER_ACCESS], 'passkeys' => $this->kit->passkeys]);
+    self::assertTrue($manager->isSetupRequired($this->user));
+    self::assertFalse($manager->isPasskeyRequired($this->user));
+
+    $passkey = $this->kit->passkey($this->user);
+    self::assertFalse($manager->isSetupRequired($this->user));
+    self::assertTrue($manager->isPasskeyRequired($this->user));
+    self::assertFalse($this->manager->isPasskeyRequired($this->user), 'No obligation.');
+    $withoutEntity = $this->kit->twoFactor($this->clock, ['requiredRoles' => [UserInterface::ROLE_USER_ACCESS]]);
+    self::assertTrue($withoutEntity->isSetupRequired($this->user));
+    self::assertFalse($withoutEntity->isPasskeyRequired($this->user));
+
+    $this->enableTotp();
+    self::assertFalse($manager->isSetupRequired($this->user));
+    self::assertFalse($manager->isPasskeyRequired($this->user));
+
+    $manager->reset($this->user);
+    $this->kit->passkeys->delete($passkey);
+    self::assertTrue($manager->isSetupRequired($this->user));
+  }
+
+  /**
+   * testThePasskeysAreReadOnlyWhenTheyMatter
+   *
+   * @return void
+   */
+  public function testThePasskeysAreReadOnlyWhenTheyMatter(): void
+  {
+    $passkeys = $this->createMock(PasskeyEntityManager::class);
+    $passkeys->expects(self::never())->method('hasPasskey');
+    self::assertFalse($this->kit->twoFactor($this->clock, ['passkeys' => $passkeys])->isSetupRequired($this->user), 'No obligation.');
+
+    $this->enableTotp();
+    $manager = $this->kit->twoFactor($this->clock, ['requiredRoles' => [UserInterface::ROLE_USER_ACCESS], 'passkeys' => $passkeys]);
+    self::assertFalse($manager->isSetupRequired($this->user), 'A method.');
+    self::assertFalse($manager->isPasskeyRequired($this->user), 'A method.');
   }
 
   /**

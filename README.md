@@ -73,11 +73,14 @@ austral_security:
         role:   App\Entity\Austral\SecurityBundle\Role
         group:  App\Entity\Austral\SecurityBundle\Group
         object_right: App\Entity\Austral\SecurityBundle\ObjectRight   # only for the rights by object
+        passkey: App\Entity\Austral\SecurityBundle\Passkey            # only for the passkeys
     password_reset:
         lifetime:           3600  # seconds a reset link is valid (60 minimum)
         request_interval:   60    # seconds before a new link (password reset or login link) for the same user
     two_factor:                   # see "Two-factor authentication"
         encryption_key:     '%env(default::AUSTRAL_TWO_FACTOR_KEY)%'
+    passkey:                      # see "Passkeys"
+        relying_party_name: Austral
 ```
 
 The login link has no configuration here: a firewall has it when it has `login_link` in `security.yaml` (lifetime
@@ -280,6 +283,7 @@ public function onTwoFactorEmailCodeRequested(TwoFactorEmailCodeRequestedEvent $
 `required_roles: [ ROLE_ADMIN_ACCESS ]` makes a method mandatory for the users with this role, role hierarchy included
 (`ROLE_ROOT` too, with the hierarchy above). They cannot disable it. admin-bundle redirects those who have no method to
 "my account", where they enable one; on another firewall, the application does it with `isSetupRequired($user)`.
+A user with a passkey has no method to enable, but he must then log in with it: see "Passkeys".
 
 A method removed from `methods` can no longer be enabled, but the users who have it keep it. Only a user with a required
 role must then choose another one.
@@ -295,7 +299,7 @@ php bin/console austral:security:two-factor --email=jane@austral.dev --reset   #
 ```
 
 `--reset` also removes the recovery codes and the trusted devices, and logs the user out. When a method is required, he
-enables one at his next login.
+enables one at his next login. If he has a passkey, he must log in with it: his password is refused (see "Passkeys").
 
 #### Lost or changed key
 
@@ -319,7 +323,8 @@ it from a server where you can run the console.
 | Method | |
 |---|---|
 | `getMethods()` | methods a user can enable |
-| `isRequired($user)`, `isSetupRequired($user)` | a role needs a method; the user has none yet |
+| `isRequired($user)`, `isSetupRequired($user)` | a role needs a method; the user has none yet, and no passkey |
+| `isPasskeyRequired($user)` | a role needs a method, the user has none but he has a passkey: he must log in with it |
 | `startTotp($user)`, `getPendingTotp($user)` | `TotpSetup` (`secret`, `uri` of the QR code) of a new application |
 | `startEmail($user)`, `sendEmailCode($user)` | send a code; `false` when the last one was sent too recently |
 | `confirm($user, $method, $code)` | enables the method, returns the recovery codes |
@@ -337,6 +342,173 @@ The manager does not ask for the password: check it before `startTotp()`, `start
 | `TWO_FACTOR_EMAIL_CODE_REQUESTED` (`austral.security.two_factor.email_code_requested`) | `TwoFactorEmailCodeRequestedEvent` | a code must be sent to the user |
 | `TWO_FACTOR_ENABLED` (`austral.security.two_factor.enabled`) | `TwoFactorEvent` | a method was enabled or replaced (`getMethod()`, `getPreviousMethod()`) |
 | `TWO_FACTOR_DISABLED` (`austral.security.two_factor.disabled`) | `TwoFactorEvent` | the method was removed, by the user or an administrator (`getMethod()` is null) |
+
+### Passkeys
+
+A passkey replaces the password at the login: the user unlocks his device (fingerprint, face, code), and the two-factor code
+is not asked. The password stays: a login with it asks for the code, as before. A user can have several passkeys, each one
+with a name and the date of its last use. The checks are those of
+[web-auth/webauthn-lib](https://github.com/web-auth/webauthn-lib), installed with the bundle.
+
+They are optional, and work with or without `SchebTwoFactorBundle`. This bundle has the login and the data, not the pages:
+those of the back office belong to admin-bundle.
+
+#### Passkeys and required roles
+
+A passkey is enough for a role of `two_factor.required_roles`: the user has no method to enable. What a user with a required
+role can do:
+
+| Passkey | Two-factor method | Login with the password or the login link | Login with the passkey |
+|---|---|---|---|
+| no | no | accepted, he must enable a method | |
+| no | yes | the code is asked | |
+| yes | yes | the code is asked | accepted, no code |
+| yes | no | **refused**: "Log in with your passkey." | accepted, no code |
+
+Without this refusal, someone who stole the password could log in and enable a method of his own. The message is shown only
+when the password is right. A method that is no longer in `two_factor.methods` counts as no method.
+
+The refusal comes from `austral.security.user_checker`, on every firewall that has it, also those without `passkey`. It does
+not apply to `switch_user` nor to a stateless firewall. The "remember me" cookies of the refused users are accepted only on
+the firewalls that sign `trustedTokenVersion` (step 2 below). A user without a required role is never refused.
+
+#### Set up the passkeys
+
+**1. Create the entity** `App\Entity\Austral\SecurityBundle\Passkey` from `src/Skeleton/Entity/Passkey.php`, then its table
+`austral_security_passkey`; no other table changes:
+
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
+
+An application that does not use the passkeys does not need this entity. When the entity exists, its table must exist too.
+
+**2. Add `passkey` to the firewall** where the users log in, and a route for its `check_path`:
+
+```yaml
+# config/packages/security.yaml
+security:
+    firewalls:
+        main:
+            # ...
+            user_checker:               austral.security.user_checker
+            passkey:                    # login_path, default_target_path, use_referer... as for form_login
+                login_path:             app_login
+                check_path:             app_login_passkey       # POST only
+                default_target_path:    app_home
+            remember_me:                # only if the firewall has it
+                # ...
+                signature_properties:   [ password, isActive, trustedTokenVersion ]
+
+# config/routes.yaml
+app_login_passkey:                      # no controller: the firewall answers
+    path:       /login/passkey
+    methods:    [ POST ]
+```
+
+`trustedTokenVersion` changes when a passkey is added or removed: the "remember me" cookies made before stop working. The
+firewalls with the same `context` need the same `user_checker` (if they log users in) and the same `signature_properties` (if
+they have `remember_me`). The container does not compile when one of them is missing, when the entity does not exist, or when
+`remember_me` has a `service` of the application.
+
+**3. Give the hosts of the application**, exactly. Do it in every case: without `relying_party_id`, the domain of a passkey
+is the host of the request.
+
+```yaml
+# config/packages/framework.yaml
+framework:
+    trusted_hosts: [ '^www\.austral-docs\.test$', '^admin\.austral-docs\.test$' ]
+```
+
+**4. Configure**; every option has a default:
+
+```yaml
+# config/packages/austral_security.yaml
+austral_security:
+    passkey:
+        relying_party_id:       ~           # domain of the passkeys; by default, the host of the page
+        relying_party_name:     Austral     # name of the site, shown by some browsers
+```
+
+A passkey works only on the domain where it was added. To share the passkeys between subdomains, set the parent domain
+(`relying_party_id: austral-docs.test`) before the first passkey: after a change, the previous passkeys no longer work.
+`framework.trusted_hosts` is then **required**, with the exact hosts and never a pattern for every subdomain
+(`^.+\.austral-docs\.test$`): the page of another subdomain could ask for a passkey and use it to log in here.
+
+The pages must be in HTTPS, except on `localhost`. Behind a proxy, check `framework.trusted_proxies`. A page without HTTPS or
+on a host outside `relying_party_id`, or `relying_party_id` without `trusted_hosts`, throws a `\LogicException`.
+
+#### Use them in a page
+
+`austral.security.passkey` is the `PasskeyManager` (it exists only with the entity `Passkey`). It does not ask for the
+password: the page checks the current password before `startRegistration()`, and saves the user before `register()`,
+`remove()` and `removeAll()`, which read him again from the database.
+
+```php
+$passkeys = $container->get('austral.security.passkey');
+
+// Add a passkey: the page has checked the current password
+$options = $passkeys->startRegistration($user, $request);           // JSON for navigator.credentials.create()
+try
+{
+    $passkeys->register($user, $request, $response, $name);         // $response: JSON given by the browser
+}
+catch (InvalidPasskeyException)
+{
+    // refused: expired, already used, already registered...
+}
+
+// List: getName(), getRelyingPartyId(), getCreatedAt(), getLastUsedAt()
+$list = $passkeys->selectByUser($user);
+
+// Remove: retrieveByUser() gives null for the passkey of another user
+$passkey = $passkeys->retrieveByUser($user, $id);
+if (null !== $passkey)
+{
+    $passkeys->remove($passkey);
+}
+
+// Login page, open to everyone
+$options = $passkeys->startLogin($request);                         // JSON for navigator.credentials.get()
+```
+
+The login page then sends a POST form to `check_path`, with the JSON given by the browser in `_passkey` and the CSRF token
+`passkey` (`csrf_token('passkey')`) in `_csrf_token`. A refused passkey always gives the same message, "Invalid passkey.";
+the reason is in the log (`warning`). This message and "Log in with your passkey." are in the domain `security` (en/fr).
+
+The options are kept in the session, for 10 minutes and one use. The name has 1 to 255 characters: check it before,
+`register()` throws an `\InvalidArgumentException` otherwise.
+
+Adding or removing a passkey closes the other sessions of the user, and forgets his trusted devices and his "remember me"
+cookies.
+
+| Event (`SecurityEvents`) | Object | |
+|---|---|---|
+| `PASSKEY_ADDED` (`austral.security.passkey.added`) | `PasskeyEvent` | a passkey was added (`getUser()`, `getPasskey()`) |
+| `PASSKEY_REMOVED` (`austral.security.passkey.removed`) | `PasskeyEvent` | a passkey was removed, one event for each |
+
+#### A user who lost his device
+
+He logs in with another passkey, or with his password unless it is refused (see "Passkeys and required roles"). The command
+shows his passkeys, or removes them all and closes his sessions:
+
+```bash
+php bin/console austral:security:passkey jane@austral.dev            # name, domain, dates
+php bin/console austral:security:passkey jane@austral.dev --remove   # removes all of them
+```
+
+He then logs in with his password. When a method is required and he has none, he enables one, as a user without passkey.
+
+#### Limits
+
+- **Database copied to another domain** (staging, local copy): the passkeys do not work there. A user who must log in with his
+  passkey cannot log in at all: run `austral:security:passkey <login> --remove` on the copy, never on the original.
+- **Obligation added after the passkey**: a "remember me" cookie opened with the password before still works until it expires,
+  and so does a session opened before a change of `required_roles`. To close them, call `forgetTrustedDevices($user)` of
+  `austral.security.two_factor`.
+- **Password reset**: a new password does not remove the passkeys. For an account that may be stolen, remove them too, with the
+  command or `removeAll($user)`.
 
 ### Rights by object
 
@@ -490,12 +662,14 @@ austral_admin:
 |---|---|
 | `austral.entity_manager.user`, `.role`, `.group` | entity managers |
 | `austral.entity_manager.object_right` | entity manager of the rights by object, only when the entity `ObjectRight` exists |
+| `austral.entity_manager.passkey` | entity manager of the passkeys, only when the entity `Passkey` exists |
 | `austral.security.user_provider` | user provider of `security.yaml` |
 | `austral.security.user_checker` | user checker of `security.yaml` |
 | `austral.security.password_updater` | hashes the plain password of a user |
 | `austral.security.password_reset` | `PasswordResetManager` |
 | `austral.security.login_link` | `LoginLinkRequester` |
 | `austral.security.two_factor` | `TwoFactorManager`, only with `SchebTwoFactorBundle` |
+| `austral.security.passkey` | `PasskeyManager`, only when the entity `Passkey` exists |
 
 ## Documentation
 

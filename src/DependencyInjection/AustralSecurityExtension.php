@@ -17,8 +17,10 @@ use Austral\AdminBundle\DependencyInjection\AdminModulesPrepender;
 use Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightRemovalListener;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\ObjectRightInterface;
+use Austral\SecurityBundle\Entity\Interfaces\PasskeyInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
+use Austral\SecurityBundle\Passkey\PasskeyManager;
 use Austral\SecurityBundle\Security\RecoveryCodeManager;
 use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
@@ -72,10 +74,14 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
       RoleInterface::class => $config['entities']['role'],
       GroupInterface::class => $config['entities']['group'],
     ];
-    // Optional entity (load())
+    // Optional entities (load())
     if (null !== $container->getReflectionClass($config['entities']['object_right'], false))
     {
       $entities[ObjectRightInterface::class] = $config['entities']['object_right'];
+    }
+    if (null !== $container->getReflectionClass($config['entities']['passkey'], false))
+    {
+      $entities[PasskeyInterface::class] = $config['entities']['passkey'];
     }
     $container->prependExtensionConfig('doctrine', ['orm' => ['resolve_target_entities' => $entities]]);
   }
@@ -93,6 +99,7 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
     $container->setParameter('austral.entity.role.class', $config['entities']['role']);
     $container->setParameter('austral.entity.group.class', $config['entities']['group']);
     $container->setParameter('austral.entity.object_right.class', $config['entities']['object_right']);
+    $container->setParameter('austral.entity.passkey.class', $config['entities']['passkey']);
     $container->setParameter('austral_security.password_reset.lifetime', $config['password_reset']['lifetime']);
     $container->setParameter('austral_security.password_reset.request_interval', $config['password_reset']['request_interval']);
 
@@ -117,6 +124,18 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
     {
       // Its environment variables (encryption_key of the recipe) count as used: Symfony refuses the ones no service reads
       $container->resolveEnvPlaceholders($config['two_factor']);
+    }
+    // The entity of the passkeys is optional too (PasskeyPass checks it when a firewall has "passkey")
+    if (null !== $container->getReflectionClass($config['entities']['passkey'], false))
+    {
+      $loader->load('passkey.yaml');
+      $container->getDefinition(PasskeyManager::class)
+        ->setArgument('$relyingPartyId', $config['passkey']['relying_party_id'])
+        ->setArgument('$relyingPartyName', $config['passkey']['relying_party_name']);
+    }
+    else
+    {
+      $container->resolveEnvPlaceholders($config['passkey']);
     }
     // The entity of the object rights is optional: an application that does not use them has neither the class nor the
     // table (ObjectRightPass checks it when a module enables them, and removes the rule and the form listener otherwise)

@@ -81,7 +81,7 @@ final class SkeletonTest extends TestCase
    */
   public static function entities(): iterable
   {
-    foreach (['User', 'Role', 'Group', 'ObjectRight'] as $entity)
+    foreach (['User', 'Role', 'Group', 'ObjectRight', 'Passkey'] as $entity)
     {
       yield $entity => [self::RESOURCES."/Skeleton/Entity/{$entity}.php"];
     }
@@ -96,5 +96,20 @@ final class SkeletonTest extends TestCase
     // Throws a \ParseError when the PHP is not valid.
     \PhpToken::tokenize($code, \TOKEN_PARSE);
     self::assertStringContainsString('namespace App\Entity\Austral\SecurityBundle;', $code);
+  }
+
+  /**
+   * testTheTableOfThePasskeys
+   * The entity of the tests is the one given to the applications.
+   *
+   * @return void
+   */
+  public function testTheTableOfThePasskeys(): void
+  {
+    $code = (string) file_get_contents(self::RESOURCES.'/Skeleton/Entity/Passkey.php');
+    $fixture = (string) file_get_contents(__DIR__.'/../Fixtures/Entity/Passkey.php');
+
+    self::assertStringContainsString("#[ORM\Table(name: 'austral_security_passkey')]", $code);
+    self::assertSame(strstr($fixture, '#[ORM'), strstr($code, '#[ORM'));
   }
 }

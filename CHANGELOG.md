@@ -64,6 +64,24 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   checked by default, only for a user with a two-factor method)
 - Dependencies: ext-sodium, lcobucci/jwt, psr/log, scheb/2fa-bundle, scheb/2fa-backup-code,
   scheb/2fa-trusted-device, spomky-labs/otphp, symfony/clock and symfony/event-dispatcher
+- Passkeys (WebAuthn), with web-auth/webauthn-lib: a user logs in with a passkey instead of his password, without the
+  two-factor code. Active only with the entity `Passkey` in the application and `passkey` in the firewall. See the README
+  - Entity `Passkey` (mapped superclass, `PasskeyInterface`, repository, `PasskeyEntityManager`, skeleton), table
+    `austral_security_passkey`; optional, needed only by the firewalls with `passkey`
+  - Configuration `austral_security.entities.passkey` and `austral_security.passkey` (`relying_party_id`,
+    `relying_party_name`)
+  - `PasskeyManager` (`austral.security.passkey`): adds, lists and removes the passkeys of a user, gives the options of the
+    login. Adding or removing one closes the other sessions and forgets the trusted devices and the "remember me" cookies
+  - Authenticator `passkey` of the firewalls (`PasskeyFactory`, `PasskeyAuthenticator`): `check_path`, `login_path`,
+    `default_target_path`... as `form_login`
+  - `PasskeyPass`: the compilation of the container fails when a firewall has `passkey` without the entity, without a user
+    checker, or with "remember me" cookies that do not stop with `trustedTokenVersion`; the firewalls with the same
+    `context` are checked too
+  - `TwoFactorManager::isPasskeyRequired()`: a role needs the two-factor authentication, the user has a passkey but no method
+  - Events `SecurityEvents::PASSKEY_ADDED` and `PASSKEY_REMOVED` (`PasskeyEvent`), exception `InvalidPasskeyException`
+  - Command `austral:security:passkey <login>`: shows the passkeys of a user, `--remove` removes them all
+  - Texts `Invalid passkey.` and `Log in with your passkey.` (en/fr, domain `security`)
+  - Dependencies: symfony/serializer, web-auth/cose-lib and web-auth/webauthn-lib
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
   `password_reset.request_interval`
 - `PasswordResetManager` (`austral.security.password_reset`): reset link with a selector and a verifier (only
@@ -132,6 +150,11 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   the password reset, with the cache pool `cache.app`. The constructor takes three optional arguments, `$cache`,
   `$requestInterval` and `$clock`
 - Dependency: psr/cache
+- `UserChecker` refuses the login with the password or the login link of a user who has a passkey, a role of
+  `two_factor.required_roles` and no two-factor method: he logs in with his passkey. `switch_user` and the stateless
+  firewalls are not concerned
+- `TwoFactorManager::isSetupRequired()` is false for a user who has a passkey
+- symfony/security-bundle and symfony/security-http: 7.4.27 at least
 - **BREAKING** The column `language` of the user has 20 characters instead of 4 (`fr_FR`, `zh_Hant_TW`): a migration is needed
 - **BREAKING** The user has the columns `two_factor_*`: a migration is needed, even without the two-factor authentication
 - **BREAKING** `UserInterface` extends `TrustedDeviceInterface` of scheb/2fa-bundle (`getTrustedTokenVersion()`) and has
@@ -171,6 +194,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- The cropper `avatar` uses the picto `austral-picto/user` (was `austral-picto-user`, not found by `Austral:Picto`).
 - Security: a user could take as username the email of another account, root included. His identifier in the session was
   then the email of root, and everything that reloads a user by its identifier ("remember me" cookie, login link...) gave
   root. The identifier is the id, and a login gives one account only (see Added and Changed). The

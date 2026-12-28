@@ -22,24 +22,31 @@ use Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightRemovalListener;
 use Austral\SecurityBundle\Bridge\Admin\RoleAdmin;
 use Austral\SecurityBundle\Bridge\Admin\UserAdmin;
 use Austral\SecurityBundle\Bridge\Admin\UserContentLanguageScope;
+use Austral\SecurityBundle\Command\PasskeyCommand;
 use Austral\SecurityBundle\Command\TwoFactorCommand;
 use Austral\SecurityBundle\Command\UserCommand;
 use Austral\SecurityBundle\DependencyInjection\AustralSecurityExtension;
 use Austral\SecurityBundle\DependencyInjection\Compiler\LoginLinkHandlerPass;
 use Austral\SecurityBundle\Entity\Interfaces\GroupInterface;
 use Austral\SecurityBundle\Entity\Interfaces\ObjectRightInterface;
+use Austral\SecurityBundle\Entity\Interfaces\PasskeyInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\EntityManager\GroupEntityManager;
 use Austral\SecurityBundle\EntityManager\ObjectRightEntityManager;
+use Austral\SecurityBundle\EntityManager\PasskeyEntityManager;
 use Austral\SecurityBundle\EntityManager\RoleEntityManager;
 use Austral\SecurityBundle\EntityManager\UserEntityManager;
 use Austral\SecurityBundle\Event\SecurityEvents;
 use Austral\SecurityBundle\Listener\LoginConflictListener;
 use Austral\SecurityBundle\Listener\PasswordListener;
 use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
+use Austral\SecurityBundle\Passkey\PasskeyCeremony;
+use Austral\SecurityBundle\Passkey\PasskeyChallenges;
+use Austral\SecurityBundle\Passkey\PasskeyManager;
 use Austral\SecurityBundle\Password\PasswordResetManager;
 use Austral\SecurityBundle\Password\PasswordUpdater;
+use Austral\SecurityBundle\Security\PasskeyAuthenticator;
 use Austral\SecurityBundle\Security\RecoveryCodeManager;
 use Austral\SecurityBundle\Security\TwoFactorProvider;
 use Austral\SecurityBundle\Security\UserChecker;
@@ -49,9 +56,11 @@ use Austral\SecurityBundle\Security\Voter\RootVoter;
 use Austral\SecurityBundle\Tests\Fixtures\DoctrineExtensionStub;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\ObjectRight;
+use Austral\SecurityBundle\Tests\Fixtures\Entity\Passkey;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\FakeLoginLinkHandler;
+use Austral\SecurityBundle\Tests\Fixtures\PasskeyDevice;
 use Austral\SecurityBundle\Tests\Fixtures\SecurityKit;
 use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
@@ -66,6 +75,10 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\ParameterBag\EnvPlaceholderParameterBag;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\Security\Core\Exception\CustomUserMessageAccountStatusException;
 use Symfony\Component\Security\Core\Role\RoleHierarchy;
 
 final class AustralSecurityExtensionTest extends TestCase
@@ -74,6 +87,18 @@ final class AustralSecurityExtensionTest extends TestCase
     'entities' => ['user' => User::class, 'role' => Role::class, 'group' => Group::class],
     'password_reset' => ['lifetime' => 900, 'request_interval' => 30],
   ];
+
+  private const array PASSKEY = ['entities' => ['passkey' => Passkey::class]];
+
+  /**
+   * tearDown
+   *
+   * @return void
+   */
+  protected function tearDown(): void
+  {
+    Request::setTrustedHosts([]);
+  }
 
   public function testTheServicesAreExplicit(): void
   {
@@ -361,6 +386,118 @@ final class AustralSecurityExtensionTest extends TestCase
   }
 
   /**
+   * testThePasskeysNeedTheirEntity
+   *
+   * @return void
+   */
+  public function testThePasskeysNeedTheirEntity(): void
+  {
+    $services = [PasskeyEntityManager::class, PasskeyCeremony::class, PasskeyChallenges::class, PasskeyManager::class, PasskeyAuthenticator::class, PasskeyCommand::class];
+    $container = $this->load([], ['SchebTwoFactorBundle' => SchebTwoFactorBundle::class]);
+    foreach ($services as $id)
+    {
+      self::assertFalse($container->hasDefinition($id), "{$id}: the default class does not exist in this application.");
+    }
+    self::assertFalse($container->hasAlias('austral.security.passkey'));
+    self::assertFalse($container->hasAlias('austral.entity_manager.passkey'));
+
+    $container = $this->load(self::PASSKEY);
+    foreach ([...$services, TwoFactorStorage::class] as $id)
+    {
+      $service = $container->getDefinition($id);
+      self::assertFalse($service->isAutowired() || $service->isAutoconfigured() || $service->isPublic(), $id);
+    }
+    self::assertTrue($container->getAlias('austral.security.passkey')->isPublic());
+    self::assertTrue($container->getAlias('austral.entity_manager.passkey')->isPublic());
+    self::assertSame([['command' => PasskeyCommand::NAME]], $container->getDefinition(PasskeyCommand::class)->getTag('console.command'));
+    self::assertFalse($container->hasDefinition(TwoFactorManager::class), 'Without SchebTwoFactorBundle.');
+
+    $container = new ContainerBuilder();
+    $container->registerExtension(new DoctrineExtensionStub());
+    $container->prependExtensionConfig('austral_security', array_merge_recursive(self::CONFIG, self::PASSKEY));
+    new AustralSecurityExtension()->prepend($container);
+    self::assertSame(Passkey::class, $container->getExtensionConfig('doctrine')[0]['orm']['resolve_target_entities'][PasskeyInterface::class] ?? null);
+  }
+
+  /**
+   * testThePasskeysWithoutSchebTwoFactorBundle
+   *
+   * @return void
+   */
+  public function testThePasskeysWithoutSchebTwoFactorBundle(): void
+  {
+    $kit = new SecurityKit();
+    $user = $kit->user('jane@austral.test');
+    $container = $this->compilePasskeys($kit, $this->load(self::PASSKEY + ['passkey' => ['relying_party_id' => 'www.austral.test', 'relying_party_name' => 'My site']]));
+    $passkeys = $container->get('austral.security.passkey');
+    self::assertInstanceOf(PasskeyManager::class, $passkeys);
+
+    Request::setTrustedHosts(['^www\\.austral\\.test$']);
+    $request = Request::create('https://www.austral.test/');
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $options = $passkeys->startRegistration($user, $request);
+    self::assertSame(['id' => 'www.austral.test', 'name' => 'My site'], json_decode($options, true)['rp']);
+    $passkeys->register($user, $request, new PasskeyDevice('https://www.austral.test')->create($options), 'Phone');
+    self::assertTrue($passkeys->hasPasskey($user));
+    $checker = $container->get('austral.security.user_checker');
+    self::assertInstanceOf(UserChecker::class, $checker);
+    $checker->checkPostAuth($user);
+  }
+
+  /**
+   * testThePasskeysWithSchebTwoFactorBundle
+   *
+   * @return void
+   */
+  public function testThePasskeysWithSchebTwoFactorBundle(): void
+  {
+    $kit = new SecurityKit();
+    $user = $kit->user('jane@austral.test');
+    $container = $this->load(self::PASSKEY + ['two_factor' => ['required_roles' => [UserInterface::ROLE_USER_ACCESS]]], ['SchebTwoFactorBundle' => SchebTwoFactorBundle::class]);
+    foreach (['security.role_hierarchy', 'scheb_two_factor.security.form_renderer'] as $id)
+    {
+      $container->setDefinition($id, new Definition()->setSynthetic(true)->setPublic(true));
+    }
+    $container = $this->compilePasskeys($kit, $container);
+    $container->set('security.role_hierarchy', new RoleHierarchy([]));
+    $twoFactor = $container->get('austral.security.two_factor');
+    $checker = $container->get('austral.security.user_checker');
+    self::assertInstanceOf(TwoFactorManager::class, $twoFactor);
+    self::assertInstanceOf(UserChecker::class, $checker);
+
+    self::assertTrue($twoFactor->isSetupRequired($user));
+    $checker->checkPostAuth($user);
+    $kit->passkey($user);
+    self::assertFalse($twoFactor->isSetupRequired($user));
+    $this->expectException(CustomUserMessageAccountStatusException::class);
+    $checker->checkPostAuth($user);
+  }
+
+  /**
+   * testTheDomainOfTheEnvironmentWithoutTheEntityOfThePasskeys
+   * Symfony refuses the variables that nothing uses.
+   *
+   * @return void
+   */
+  public function testTheDomainOfTheEnvironmentWithoutTheEntityOfThePasskeys(): void
+  {
+    $container = new ContainerBuilder(new EnvPlaceholderParameterBag(['kernel.bundles' => []]));
+    foreach (['doctrine.orm.entity_manager', 'event_dispatcher', 'security.user_password_hasher'] as $id)
+    {
+      $container->setDefinition($id, new Definition()->setSynthetic(true)->setPublic(true));
+    }
+    $container->registerExtension(new AustralSecurityExtension());
+    $container->loadFromExtension('austral_security', self::CONFIG + ['passkey' => [
+      'relying_party_id' => '%env(default::AUSTRAL_PASSKEY_DOMAIN)%',
+      'relying_party_name' => '%env(AUSTRAL_PASSKEY_NAME)%',
+    ]]);
+    $container->compile();
+
+    self::assertIsString(new PhpDumper($container)->dump());
+    self::assertFalse($container->has('austral.security.passkey'));
+  }
+
+  /**
    * testTheRecoveryCodesAndTheTrustedDevicesArePrepended
    *
    * @return void
@@ -378,6 +515,25 @@ final class AustralSecurityExtensionTest extends TestCase
       ['backup_codes' => ['enabled' => true, 'manager' => RecoveryCodeManager::class], 'trusted_device' => ['enabled' => true, 'lifetime' => 2592000]],
       ['trusted_device' => ['lifetime' => 86400]],
     ], $container->getExtensionConfig('scheb_two_factor'), 'Before the configuration of the application, that wins.');
+  }
+
+  /**
+   * compilePasskeys
+   *
+   * @param SecurityKit      $kit
+   * @param ContainerBuilder $container
+   *
+   * @return ContainerBuilder With the database of the kit
+   */
+  private function compilePasskeys(SecurityKit $kit, ContainerBuilder $container): ContainerBuilder
+  {
+    $container->setDefinition('clock', new Definition()->setSynthetic(true)->setPublic(true));
+    $container->compile();
+    $container->set('doctrine.orm.entity_manager', $kit->doctrine);
+    $container->set('event_dispatcher', $kit->dispatcher);
+    $container->set('clock', new MockClock('2026-12-28 10:00:00'));
+
+    return $container;
   }
 
   /**

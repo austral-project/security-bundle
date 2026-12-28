@@ -29,6 +29,7 @@ final class ConfigurationTest extends TestCase
         'role' => 'App\Entity\Austral\SecurityBundle\Role',
         'group' => 'App\Entity\Austral\SecurityBundle\Group',
         'object_right' => 'App\Entity\Austral\SecurityBundle\ObjectRight',
+        'passkey' => 'App\Entity\Austral\SecurityBundle\Passkey',
       ],
       'password_reset' => ['lifetime' => 3600, 'request_interval' => 60],
       'two_factor' => [
@@ -40,6 +41,7 @@ final class ConfigurationTest extends TestCase
         'email_code' => ['lifetime' => 600, 'interval' => 60],
         'attempts' => ['limit' => 5, 'interval' => 900],
       ],
+      'passkey' => ['relying_party_id' => null, 'relying_party_name' => 'Austral'],
     ], $this->process([]));
   }
 
@@ -105,6 +107,20 @@ final class ConfigurationTest extends TestCase
   {
     $this->expectException(InvalidConfigurationException::class);
     $this->process(['two_factor' => $config]);
+  }
+
+  /**
+   * testThePasskeys
+   *
+   * @return void
+   */
+  public function testThePasskeys(): void
+  {
+    $config = ['relying_party_id' => 'austral.test', 'relying_party_name' => 'My site'];
+    self::assertSame($config, $this->process(['passkey' => $config])['passkey']);
+
+    $this->expectException(InvalidConfigurationException::class);
+    $this->process(['passkey' => ['relying_party_name' => '']]);
   }
 
   /**

@@ -1,0 +1,7 @@
+# Version of a user (sessions, trusted devices, "remember me" cookies), changed by the two-factor authentication and by the
+# passkeys: imported by two_factor.yaml and passkey.yaml.
+services:
+
+  Austral\SecurityBundle\TwoFactor\TwoFactorStorage:
+    arguments:
+      $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'

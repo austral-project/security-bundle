@@ -111,6 +111,13 @@ They are needed only by the modules of admin-bundle with `objectRights: true`. W
 application (Flex copies it), `doctrine:migrations:diff` adds the tables `austral_security_object_right` and
 `austral_security_object_right_group`; no other table changes. Without this entity, there is nothing to migrate.
 
+#### Table of the passkeys
+
+It is needed only by the firewalls with `passkey`. When the entity `Passkey` exists in the application (the entity-bundle
+initializer copies it), `doctrine:migrations:diff` adds the table `austral_security_passkey`; no other table changes. **Run
+this migration as soon as the entity exists**, even without `passkey` in a firewall: the login of a user who must enable a
+two-factor method reads this table. Without this entity, there is nothing to migrate.
+
 ### Passwords
 
 `MigratePasswordHasher` and the salt are removed. The users are hashed with the hasher of `security.yaml`:
@@ -176,6 +183,15 @@ pages are those of admin-bundle.
 
 Composer installs scheb/2fa-bundle, scheb/2fa-backup-code, scheb/2fa-trusted-device, spomky-labs/otphp and lcobucci/jwt in
 every case. The PHP extension `sodium` is required.
+
+### Passkeys
+
+They are optional: without `passkey` in a firewall, the login does not change. To enable them, see the README. A firewall with
+`passkey` needs `user_checker: austral.security.user_checker` and, if it has `remember_me`, `trustedTokenVersion` in its
+`signature_properties`: the "remember me" cookies made before this change are refused once.
+
+Composer installs web-auth/webauthn-lib and web-auth/cose-lib in every case: the PHP extension `openssl` is required.
+symfony/security-bundle and symfony/security-http must be 7.4.27 at least.
 
 ### Rights by object
 
