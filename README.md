@@ -410,6 +410,26 @@ With mcp-bundle, the AI of a user has the same objects as him. An object that he
 To replace the rule by your own, do not create the entity `ObjectRight` and register a service that implements
 `ObjectRightRuleInterface`. With both, an object must be accepted by both.
 
+### Scopes of the groups
+
+A group can restrict its users to a part of the content: its scopes, by kind (`GroupInterface::getScopes()`, column
+`scopes`, JSON). security-bundle only stores them; the bundles that restrict their content give the kind and the field
+of the form of a group, e.g. domain-bundle with the kind `domains` (the domains of a group: its users only see these
+domains and their content).
+
+`UserScopes::get($kind)` gives the values allowed to the current user: those of his groups that have this kind. A group
+without this kind does not count: a user in a group "Editors" (roles only) and in a group "Site A" (domains: A) is
+restricted to A, and with a group "Site B" too, to A and B. When none of his groups has this kind, the user is not
+restricted (`null`), as before the scopes; neither is a root user. The groups of the user only count, not their parents.
+
+```php
+$domains = $userScopes->get('domains'); // null: every domain
+```
+
+With admin-bundle and two languages of the content or more, the form of a group has the field "Languages" (kind
+`languages`): its users only see the content in these languages (`Bridge\Admin\UserContentLanguageScope`, a scope of
+the languages of the content of admin-bundle). A user restricted to some languages does not see the field.
+
 ### Back office (admin-bundle)
 
 With admin-bundle, the bridge `src/Bridge/Admin` adds the modules `security/admin-users`, `security/users`,
@@ -501,3 +521,5 @@ MIT, see [LICENSE](LICENSE).
 ## Credits
 
 Created by [Matthieu Beurel](https://www.mbeurel.com). Sponsored by [Yipikai Studio](https://yipikai.studio).
+
+Austral V4 is designed and maintained by Matthieu Beurel. Parts of the code, tests and documentation were written with the assistance of Claude (Anthropic); every change is reviewed by the maintainer.

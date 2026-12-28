@@ -35,6 +35,13 @@ services:
     public: true
 
 ##### Security: provider, checker, voter (referenced by security.yaml)
+  # Perimeter of the current user (scopes of his groups), read by the bundles that restrict their content (domains...)
+  Austral\SecurityBundle\Security\UserScopes:
+    arguments:
+      $tokenStorage: '@security.token_storage'
+    tags:
+      - { name: kernel.reset, method: reset }
+
   Austral\SecurityBundle\Security\UserProvider:
     arguments:
       $users: '@Austral\SecurityBundle\EntityManager\Interfaces\UserEntityManagerInterface'

@@ -40,6 +40,7 @@ fieldset:
   connexionInformation:                         Connexion information
   permissions:                                  Roles
   objectRight:                                  Access to this object
+  scope:                                        Scope
 
 errors:
   plainPassword:
@@ -56,6 +57,9 @@ authentication:
   password:                                     Password
 
 fields:
+  scopeLanguages:
+    entitled:                                   Languages
+    information:                                "The users of the group see the content in these languages only. No language: the group does not restrict them."
   avatarColor:
     entitled:                                   Color
   avatar:

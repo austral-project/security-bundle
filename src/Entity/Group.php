@@ -83,6 +83,15 @@ abstract class Group extends Entity implements GroupInterface
   #[ORM\Column(name: 'is_shareable', type: Types::BOOLEAN, options: ['default' => false])]
   protected bool $isShareable = false;
 
+  /**
+   * Perimeter of the users of the group, by kind (e.g. "domains" of domain-bundle): the values allowed. A kind without
+   * value does not restrict them (UserScopes).
+   *
+   * @var array<string, list<string>>|null
+   */
+  #[ORM\Column(name: 'scopes', type: Types::JSON, nullable: true)]
+  protected ?array $scopes = null;
+
   public function __construct()
   {
     parent::__construct();
@@ -258,6 +267,42 @@ abstract class Group extends Entity implements GroupInterface
   public function setIsShareable(bool $isShareable): self
   {
     $this->isShareable = $isShareable;
+
+    return $this;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getScopes(): array
+  {
+    return $this->scopes ?? [];
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getScope(string $kind): array
+  {
+    return $this->scopes[$kind] ?? [];
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function setScope(string $kind, array $values): self
+  {
+    $values = array_values(array_unique(array_filter(array_map(strval(...), $values), static fn (string $value): bool => '' !== $value)));
+    $scopes = $this->scopes ?? [];
+    if ([] === $values)
+    {
+      unset($scopes[$kind]);
+    }
+    else
+    {
+      $scopes[$kind] = $values;
+    }
+    $this->scopes = [] === $scopes ? null : $scopes;
 
     return $this;
   }

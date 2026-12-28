@@ -25,6 +25,21 @@ services:
     tags:
       - { name: austral.admin }
 
+  # Languages of the content of the current user: the scope "languages" of his groups (ContentLanguages of admin-bundle)
+  Austral\SecurityBundle\Bridge\Admin\UserContentLanguageScope:
+    arguments:
+      $userScopes: '@Austral\SecurityBundle\Security\UserScopes'
+    tags:
+      - { name: austral.admin.content_language_scope }
+
+  # Field "Languages" of the form of a group
+  Austral\SecurityBundle\Bridge\Admin\GroupFormListener:
+    arguments:
+      $contentLanguages: '@Austral\AdminBundle\Module\ContentLanguages'
+      $translator:       '@translator'
+    tags:
+      - { name: kernel.event_listener, event: austral.admin.form.configure, method: formConfigure }
+
   # Actions of the dashboard of admin-bundle: "Add an administrator", "Add a user"
   Austral\SecurityBundle\Bridge\Admin\DashboardListener:
     arguments:

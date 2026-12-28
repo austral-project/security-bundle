@@ -17,9 +17,11 @@ use Austral\AdminBundle\AustralAdminBundle;
 use Austral\AdminBundle\DependencyInjection\AustralAdminExtension;
 use Austral\SecurityBundle\Bridge\Admin\AdminUserAdmin;
 use Austral\SecurityBundle\Bridge\Admin\GroupAdmin;
+use Austral\SecurityBundle\Bridge\Admin\GroupFormListener;
 use Austral\SecurityBundle\Bridge\Admin\ObjectRight\ObjectRightRemovalListener;
 use Austral\SecurityBundle\Bridge\Admin\RoleAdmin;
 use Austral\SecurityBundle\Bridge\Admin\UserAdmin;
+use Austral\SecurityBundle\Bridge\Admin\UserContentLanguageScope;
 use Austral\SecurityBundle\Command\TwoFactorCommand;
 use Austral\SecurityBundle\Command\UserCommand;
 use Austral\SecurityBundle\DependencyInjection\AustralSecurityExtension;
@@ -42,6 +44,7 @@ use Austral\SecurityBundle\Security\RecoveryCodeManager;
 use Austral\SecurityBundle\Security\TwoFactorProvider;
 use Austral\SecurityBundle\Security\UserChecker;
 use Austral\SecurityBundle\Security\UserProvider;
+use Austral\SecurityBundle\Security\UserScopes;
 use Austral\SecurityBundle\Security\Voter\RootVoter;
 use Austral\SecurityBundle\Tests\Fixtures\DoctrineExtensionStub;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
@@ -132,6 +135,16 @@ final class AustralSecurityExtensionTest extends TestCase
     self::assertTrue($loginLink->isEnabled('austral_admin'), 'Enabled by "login_link" in the firewall, nothing to configure.');
   }
 
+  public function testTheScopesOfTheUser(): void
+  {
+    $container = $this->load();
+
+    $definition = $container->getDefinition(UserScopes::class);
+    self::assertSame('security.token_storage', (string) $definition->getArgument('$tokenStorage'));
+    self::assertSame([['method' => 'reset']], $definition->getTag('kernel.reset'), 'Read once by request, again in a worker.');
+    self::assertFalse($definition->isPublic(), 'Injected by the bundles that restrict their content.');
+  }
+
   public function testAFirewallWithoutLoginLink(): void
   {
     $container = $this->load();
@@ -177,6 +190,8 @@ final class AustralSecurityExtensionTest extends TestCase
     {
       self::assertTrue($container->getDefinition($id)->hasTag('austral.admin'), $id);
     }
+    self::assertTrue($container->getDefinition(UserContentLanguageScope::class)->hasTag('austral.admin.content_language_scope'));
+    self::assertTrue($container->getDefinition(GroupFormListener::class)->hasTag('kernel.event_listener'));
   }
 
   public function testTheModulesOfTheBridgeArePrepended(): void

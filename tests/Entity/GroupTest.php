@@ -78,6 +78,22 @@ final class GroupTest extends TestCase
     self::assertSame(['first'], $this->names($second->getAllParents()));
   }
 
+  public function testTheScopes(): void
+  {
+    $group = $this->group('site-a');
+    self::assertSame([], $group->getScopes(), 'No scope by default: the users are not restricted.');
+    self::assertSame([], $group->getScope('domains'));
+
+    $group->setScope('domains', ['a-id', 'b-id', 'a-id', '', 12])->setScope('languages', ['en']);
+    self::assertSame(['a-id', 'b-id', '12'], $group->getScope('domains'), 'Strings, once each, without empty value.');
+    self::assertSame(['domains' => ['a-id', 'b-id', '12'], 'languages' => ['en']], $group->getScopes());
+
+    $group->setScope('domains', []);
+    self::assertSame(['languages' => ['en']], $group->getScopes(), 'Empty values remove the kind.');
+    $group->setScope('languages', []);
+    self::assertSame([], $group->getScopes());
+  }
+
   private function group(string $name, string ...$roles): Group
   {
     $group = new Group();

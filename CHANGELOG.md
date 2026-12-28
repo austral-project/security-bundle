@@ -12,6 +12,8 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Added
 
+- Scopes of the groups: a group restricts its users to a part of the content, by kind (column `scopes`, JSON, nullable; `GroupInterface::getScopes()`, `getScope()`, `setScope()`), read with `UserScopes::get($kind)`: the values of the groups of the user that have this kind, `null` when none of them has it or for a root user (nothing restricted, as before). The kinds and their fields come from the other bundles (domain-bundle: `domains`).
+- Languages of a group, with admin-bundle and two languages of the content or more: field "Languages" of the form of a group (`Bridge\Admin\GroupFormListener`, kind `languages`), hidden from a user restricted to some languages; its users only see the content in these languages (`Bridge\Admin\UserContentLanguageScope`, tag `austral.admin.content_language_scope` of admin-bundle). Texts `fieldset.scope`, `fields.scopeLanguages.*` (en/fr)
 - The web debug toolbar and the profiler of Symfony show the username of the user, not his identifier, which is his id (`ProfilerTokenStorage`)
 - Groups that inherit from other groups: `Group::getParents()`, `addParent()`, `removeParent()`, `getAllParents()`, table `austral_security_group_parent`; field "Inherits from" and inherited roles shown in the module of the groups. See UPGRADE-4.0: the migration comes before the new code
 - `Group::getIsShareable()` / `setIsShareable()` (column `is_shareable`, false by default): the groups offered to share an object. An object given to a group is open to the groups that inherit from it (`OwnerObjectRight::groups()`)

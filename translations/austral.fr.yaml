@@ -40,6 +40,7 @@ fieldset:
   connexionInformation:                         Information de connexion
   permissions:                                  Permissions
   objectRight:                                  Accès à cet élément
+  scope:                                        Périmètre
 
 errors:
   plainPassword:
@@ -56,6 +57,9 @@ authentication:
   password:                                     Mot de passe
 
 fields:
+  scopeLanguages:
+    entitled:                                   Langues
+    information:                                "Les utilisateurs du groupe ne voient les contenus que dans ces langues. Aucune langue : le groupe ne les restreint pas."
   avatarColor:
     entitled:                                   Couleur
   avatar:

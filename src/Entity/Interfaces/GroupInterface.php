@@ -100,6 +100,33 @@ interface GroupInterface extends EntityInterface
    */
   public function setIsShareable(bool $isShareable): self;
 
+  /**
+   * getScopes
+   *
+   * @return array<string, list<string>> Perimeter of the users of the group, by kind (e.g. "domains")
+   */
+  public function getScopes(): array;
+
+  /**
+   * getScope
+   *
+   * @param string $kind E.g. "domains"
+   *
+   * @return list<string> The values allowed, empty when the kind does not restrict the users of the group
+   */
+  public function getScope(string $kind): array;
+
+  /**
+   * setScope
+   * Empty values remove the kind: it does not restrict the users of the group any more.
+   *
+   * @param string                  $kind   E.g. "domains"
+   * @param array<array-key, mixed> $values
+   *
+   * @return self
+   */
+  public function setScope(string $kind, array $values): self;
+
   public function setName(string $name): self;
 
   public function getName(): string;
