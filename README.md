@@ -488,6 +488,149 @@ cookies.
 | `PASSKEY_ADDED` (`austral.security.passkey.added`) | `PasskeyEvent` | a passkey was added (`getUser()`, `getPasskey()`) |
 | `PASSKEY_REMOVED` (`austral.security.passkey.removed`) | `PasskeyEvent` | a passkey was removed, one event for each |
 
+#### Log in a computer with a phone
+
+For a computer that has no passkey of its own and cannot reach the phone, e.g. Firefox on Linux or a computer without Bluetooth.
+The computer shows a QR code and a number; the user scans the code with his phone, chooses the same number and unlocks the
+passkey of the phone; the computer is logged in. He types no username, and the phone is not logged in.
+
+It is not the QR code that some browsers show for a passkey: that one belongs to the browser and needs Bluetooth on both devices,
+to prove that they are close. This one is a page of the site, for every browser; the network and the number replace this proof,
+less strongly (see "Security of the login with a phone").
+
+The user needs a passkey of the site on his phone, added before, and the phone must open the site in HTTPS, on the same host as
+the computer.
+
+**1. Set up the passkeys** (above), then **add `passkey_phone` to the firewall**, and a route for its `check_path`. It has the
+options and the conditions of `passkey`; no table, no migration:
+
+```yaml
+# config/packages/security.yaml
+security:
+    firewalls:
+        main:
+            # ...
+            user_checker:               austral.security.user_checker
+            passkey:
+                login_path:             app_login
+                check_path:             app_login_passkey
+                default_target_path:    app_home
+            passkey_phone:
+                login_path:             app_login
+                check_path:             app_login_phone_check   # POST only
+                default_target_path:    app_home
+            remember_me:                # only if the firewall has it
+                # ...
+                signature_properties:   [ password, isActive, trustedTokenVersion ]
+
+# config/routes.yaml
+app_login_phone_check:                  # no controller: the firewall answers
+    path:       /login/phone/check
+    methods:    [ POST ]
+```
+
+**2. Behind a proxy, declare it** (load balancer, Traefik, CDN...). Without it, every phone is "on another network":
+
+```yaml
+# config/packages/framework.yaml
+framework:
+    trusted_proxies: '10.0.0.0/8'       # the addresses of your proxies only
+    trusted_headers: [ 'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-port' ]
+```
+
+**3. Configure**; every option has a default:
+
+```yaml
+# config/packages/austral_security.yaml
+austral_security:
+    passkey:
+        phone:
+            lifetime:       120     # seconds to answer with the phone (60 to 600)
+            unlock_network: true    # false: a phone on another network is always refused
+```
+
+The logins are kept in `cache.app`: with several servers, this pool must be shared (Redis, database...), as the sessions.
+
+##### Same network
+
+The phone and the computer must have the same public IPv4 address, or IPv6 addresses of the same /64. Otherwise the phone is
+blocked; its user can unlock it himself, unless `unlock_network` is `false`. The server checks it again with the answer.
+
+An address that is not reliable is never the same network, even when both devices are on the same Wi-Fi:
+
+- a private or local address (site opened from the local network, a VPN, `localhost`);
+- a proxy that is not in `trusted_proxies`: the request has `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `X-Forwarded-Proto`,
+  `X-Forwarded-Host` or `Via`. A proxy that adds none of them cannot be detected: everyone would have its address, so declare it;
+- a trusted proxy that does not give the address of its client, or gives several.
+
+A phone on its mobile network, or one device in IPv4 and the other in IPv6, is on another network too. With `unlock_network:
+false`, these users cannot log in with their phone: check the addresses first.
+
+##### Use it in a page
+
+admin-bundle has the pages of the back office. Elsewhere, `austral.security.phone_login` is the `PhoneLoginManager` (it exists
+only with the entity `Passkey`). The application has the pages and makes the QR code:
+
+```php
+$phoneLogins = $container->get('austral.security.phone_login');
+
+// Page of the computer: the login of its session, or a new one
+try
+{
+    $login = $phoneLogins->current($request) ?? $phoneLogins->start($request);
+}
+catch (TooManyPhoneLoginsException $exception)
+{
+    // 429, with $exception->getInterval() in Retry-After
+}
+// Show $login->number, and a QR code with the absolute URL of the page of the phone, which has $login->id
+
+// Asked by the page of the computer every few seconds: pending, approved or refused
+$status = $phoneLogins->current($request)?->status;                 // null: expired
+
+// Page of the phone, open to everyone
+$login = $phoneLogins->retrieve($id);                               // null: unknown, expired or already answered, stop here
+$isSameNetwork = $phoneLogins->isSameNetwork($login, $request);     // false: warn, and hide the numbers
+$canUnlock = $phoneLogins->isUnlockAllowed();
+// Show $login->userAgent, $login->ip (null: not reliable), $login->createdAt and the numbers of $login->choices
+$options = $passkeys->startLogin($request);                         // JSON for navigator.credentials.get()
+
+// Answer of the phone, in POST with a CSRF token
+try
+{
+    $phoneLogins->approve($request, $id, $number, $response, $unlock);  // $unlock: the user accepted another network
+}
+catch (InvalidPhoneLoginException)
+{
+    // wrong number: the login is refused for good; otherwise the user can try again while retrieve() gives the login
+}
+$phoneLogins->refuse($id);                                          // button "This wasn't me"
+```
+
+Once the status is `approved`, the page of the computer sends a POST form to `check_path`, with the CSRF token `passkey_phone`
+(`csrf_token('passkey_phone')`) in `_csrf_token` and, if wanted, `_remember_me`. A refusal always gives the same message, "The
+login with the passkey of your phone was not accepted." (domain `security`, en/fr); the reason is in the log (`warning`).
+
+The id is in the URL of the phone: send the pages that have it with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+`start()` gives the session a new id: call it before the page is sent.
+
+##### Security of the login with a phone
+
+- A login works once, for the session that started it only: the QR code alone logs nobody in. A new login of the session replaces
+  the previous one, a wrong number refuses it, and an answer never makes it longer.
+- The computer is logged in as with a passkey: the two-factor code is not asked, the user checker and the login throttling of
+  the firewall apply. See "Passkeys and required roles".
+- A network can start 30 logins in 10 minutes. Behind a proxy that is not declared, all the visitors share this limit.
+
+What it does not prevent:
+
+- **A relay**: someone starts a login on his own computer, and sends the QR code and the number to a user, live. If the user
+  confirms, he opens his account to this person. The network check stops it, unless the user unlocks it or both are on the same
+  network (office, public Wi-Fi). A passkey used by the browser of the computer resists it. For a sensitive site, set
+  `unlock_network: false`, or do not add `passkey_phone`.
+- **The limit used up**: a page of another site, opened on the same network, can start logins until the limit. The login with a
+  phone is then refused for 10 minutes at most; the other logins still work.
+
 #### A user who lost his device
 
 He logs in with another passkey, or with his password unless it is refused (see "Passkeys and required roles"). In
@@ -672,6 +815,7 @@ austral_admin:
 | `austral.security.login_link` | `LoginLinkRequester` |
 | `austral.security.two_factor` | `TwoFactorManager`, only with `SchebTwoFactorBundle` |
 | `austral.security.passkey` | `PasskeyManager`, only when the entity `Passkey` exists |
+| `austral.security.phone_login` | `PhoneLoginManager`, only when the entity `Passkey` exists |
 
 ## Documentation
 

@@ -21,6 +21,7 @@ use Austral\SecurityBundle\Entity\Interfaces\PasskeyInterface;
 use Austral\SecurityBundle\Entity\Interfaces\RoleInterface;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\Passkey\PasskeyManager;
+use Austral\SecurityBundle\Passkey\PhoneLoginManager;
 use Austral\SecurityBundle\Security\RecoveryCodeManager;
 use Austral\SecurityBundle\TwoFactor\TwoFactorCipher;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
@@ -132,6 +133,9 @@ class AustralSecurityExtension extends Extension implements PrependExtensionInte
       $container->getDefinition(PasskeyManager::class)
         ->setArgument('$relyingPartyId', $config['passkey']['relying_party_id'])
         ->setArgument('$relyingPartyName', $config['passkey']['relying_party_name']);
+      $container->getDefinition(PhoneLoginManager::class)
+        ->setArgument('$lifetime', $config['passkey']['phone']['lifetime'])
+        ->setArgument('$unlockNetwork', $config['passkey']['phone']['unlock_network']);
     }
     else
     {

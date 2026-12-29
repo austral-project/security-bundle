@@ -84,6 +84,18 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
     (`AbstractUserAdmin::configurePasskeyAction()`)
   - Texts `Invalid passkey.` and `Log in with your passkey.` (en/fr, domain `security`)
   - Dependencies: symfony/serializer, web-auth/cose-lib and web-auth/webauthn-lib
+- Login of a computer with the passkey of a phone, without Bluetooth: the phone scans a QR code, its user chooses the number
+  shown by the computer and unlocks his passkey. Active only with `passkey_phone` in the firewall; no table. See the README,
+  "Log in a computer with a phone"
+  - `PhoneLoginManager` (`austral.security.phone_login`) and `PhoneLogin`: one login by session, used once, kept in `cache.app`,
+    30 logins in 10 minutes by network
+  - The phone must be on the network of the computer (same IPv4 address, or same /64 in IPv6); its user can unlock another
+    network. Behind a proxy, `framework.trusted_proxies` is needed
+  - Authenticator `passkey_phone` of the firewalls (`PhoneLoginFactory`, `PhoneLoginAuthenticator`), with the options of
+    `passkey`; `PasskeyPass` checks these firewalls as those with `passkey`
+  - Configuration `austral_security.passkey.phone`: `lifetime` (120 seconds by default) and `unlock_network` (true by default)
+  - Exceptions `InvalidPhoneLoginException` and `TooManyPhoneLoginsException`
+  - Text `The login with the passkey of your phone was not accepted.` (en/fr, domain `security`)
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
   `password_reset.request_interval`
 - `PasswordResetManager` (`austral.security.password_reset`): reset link with a selector and a verifier (only

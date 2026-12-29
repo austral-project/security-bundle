@@ -1,5 +1,5 @@
 # Passkeys, loaded only when the entity of the application exists (AustralSecurityExtension). They log in on the firewalls
-# with "passkey" in security.yaml (PasskeyFactory).
+# with "passkey" in security.yaml (PasskeyFactory), a computer with a phone on those with "passkey_phone" (PhoneLoginFactory).
 imports:
   - { resource: two_factor_storage.yaml }
 
@@ -39,6 +39,26 @@ services:
     abstract: true
     arguments:
       $passkeys: '@Austral\SecurityBundle\Passkey\PasskeyManager'
+      $httpUtils: '@security.http_utils'
+      $logger: '@?logger'
+
+  # Login of a computer with the passkey of a phone ($lifetime and $unlockNetwork are set by the extension)
+  Austral\SecurityBundle\Passkey\PhoneLoginManager:
+    arguments:
+      $passkeys: '@Austral\SecurityBundle\Passkey\PasskeyManager'
+      $cache: '@cache.app'
+      $clock: '@clock'
+      $logger: '@?logger'
+
+  austral.security.phone_login:
+    alias: Austral\SecurityBundle\Passkey\PhoneLoginManager
+    public: true
+
+  # Parent of the authenticator of each firewall, which has the other arguments (PhoneLoginFactory)
+  Austral\SecurityBundle\Security\PhoneLoginAuthenticator:
+    abstract: true
+    arguments:
+      $phoneLogins: '@Austral\SecurityBundle\Passkey\PhoneLoginManager'
       $httpUtils: '@security.http_utils'
       $logger: '@?logger'
 

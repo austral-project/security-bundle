@@ -81,7 +81,7 @@ final class TranslationsTest extends TestCase
    */
   public function testTheMessagesOfTheLoginPage(): void
   {
-    $keys = ['Invalid passkey.', 'Log in with your passkey.'];
+    $keys = ['Invalid passkey.', 'Log in with your passkey.', 'The login with the passkey of your phone was not accepted.'];
     $english = Yaml::parseFile(self::TRANSLATIONS.'/security.en.yaml');
     $french = Yaml::parseFile(self::TRANSLATIONS.'/security.fr.yaml');
 

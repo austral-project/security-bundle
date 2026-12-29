@@ -44,9 +44,11 @@ use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Austral\SecurityBundle\Passkey\PasskeyCeremony;
 use Austral\SecurityBundle\Passkey\PasskeyChallenges;
 use Austral\SecurityBundle\Passkey\PasskeyManager;
+use Austral\SecurityBundle\Passkey\PhoneLoginManager;
 use Austral\SecurityBundle\Password\PasswordResetManager;
 use Austral\SecurityBundle\Password\PasswordUpdater;
 use Austral\SecurityBundle\Security\PasskeyAuthenticator;
+use Austral\SecurityBundle\Security\PhoneLoginAuthenticator;
 use Austral\SecurityBundle\Security\RecoveryCodeManager;
 use Austral\SecurityBundle\Security\TwoFactorProvider;
 use Austral\SecurityBundle\Security\UserChecker;
@@ -392,13 +394,14 @@ final class AustralSecurityExtensionTest extends TestCase
    */
   public function testThePasskeysNeedTheirEntity(): void
   {
-    $services = [PasskeyEntityManager::class, PasskeyCeremony::class, PasskeyChallenges::class, PasskeyManager::class, PasskeyAuthenticator::class, PasskeyCommand::class];
+    $services = [PasskeyEntityManager::class, PasskeyCeremony::class, PasskeyChallenges::class, PasskeyManager::class, PasskeyAuthenticator::class, PhoneLoginManager::class, PhoneLoginAuthenticator::class, PasskeyCommand::class];
     $container = $this->load([], ['SchebTwoFactorBundle' => SchebTwoFactorBundle::class]);
     foreach ($services as $id)
     {
       self::assertFalse($container->hasDefinition($id), "{$id}: the default class does not exist in this application.");
     }
     self::assertFalse($container->hasAlias('austral.security.passkey'));
+    self::assertFalse($container->hasAlias('austral.security.phone_login'));
     self::assertFalse($container->hasAlias('austral.entity_manager.passkey'));
 
     $container = $this->load(self::PASSKEY);
@@ -408,6 +411,7 @@ final class AustralSecurityExtensionTest extends TestCase
       self::assertFalse($service->isAutowired() || $service->isAutoconfigured() || $service->isPublic(), $id);
     }
     self::assertTrue($container->getAlias('austral.security.passkey')->isPublic());
+    self::assertTrue($container->getAlias('austral.security.phone_login')->isPublic());
     self::assertTrue($container->getAlias('austral.entity_manager.passkey')->isPublic());
     self::assertSame([['command' => PasskeyCommand::NAME]], $container->getDefinition(PasskeyCommand::class)->getTag('console.command'));
     self::assertFalse($container->hasDefinition(TwoFactorManager::class), 'Without SchebTwoFactorBundle.');
@@ -442,6 +446,25 @@ final class AustralSecurityExtensionTest extends TestCase
     $checker = $container->get('austral.security.user_checker');
     self::assertInstanceOf(UserChecker::class, $checker);
     $checker->checkPostAuth($user);
+  }
+
+  /**
+   * testTheLoginWithAPhone
+   *
+   * @return void
+   */
+  public function testTheLoginWithAPhone(): void
+  {
+    foreach ([[[], 120, true], [['passkey' => ['phone' => ['lifetime' => 90, 'unlock_network' => false]]], 90, false]] as [$config, $lifetime, $isUnlockAllowed])
+    {
+      $phoneLogins = $this->compilePasskeys(new SecurityKit(), $this->load(self::PASSKEY + $config))->get('austral.security.phone_login');
+      self::assertInstanceOf(PhoneLoginManager::class, $phoneLogins);
+      self::assertSame($isUnlockAllowed, $phoneLogins->isUnlockAllowed());
+      $request = Request::create('https://www.austral.test/');
+      $request->setSession(new Session(new MockArraySessionStorage()));
+      $login = $phoneLogins->start($request);
+      self::assertSame($lifetime, $login->expiresAt->getTimestamp() - $login->createdAt->getTimestamp());
+    }
   }
 
   /**
@@ -528,6 +551,7 @@ final class AustralSecurityExtensionTest extends TestCase
   private function compilePasskeys(SecurityKit $kit, ContainerBuilder $container): ContainerBuilder
   {
     $container->setDefinition('clock', new Definition()->setSynthetic(true)->setPublic(true));
+    $container->register('cache.app', ArrayAdapter::class);
     $container->compile();
     $container->set('doctrine.orm.entity_manager', $kit->doctrine);
     $container->set('event_dispatcher', $kit->dispatcher);

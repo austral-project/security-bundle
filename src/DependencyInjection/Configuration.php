@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Austral\SecurityBundle\DependencyInjection;
 
+use Austral\SecurityBundle\Passkey\PasskeyChallenges;
 use Austral\SecurityBundle\TwoFactor\TwoFactorManager;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -24,7 +25,8 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
  *   entities:        classes of the application (user, role, group, object_right, passkey)
  *   password_reset:  lifetime of a reset link and interval between two requests, in seconds
  *   two_factor:      two-factor authentication, with SchebTwoFactorBundle and "two_factor" in the firewall
- *   passkey:         login with a passkey, with the entity Passkey and "passkey" in the firewall
+ *   passkey:         login with a passkey, with the entity Passkey and "passkey" in the firewall; phone: login of a computer
+ *                    with the passkey of a phone, with "passkey_phone" in the firewall
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
@@ -100,6 +102,13 @@ class Configuration implements ConfigurationInterface
           ->children()
             ->scalarNode('relying_party_id')->defaultNull()->info('Domain of the passkeys: the host of the page by default, a parent domain to share them between its subdomains')->end()
             ->scalarNode('relying_party_name')->cannotBeEmpty()->defaultValue('Austral')->info('Name of the site, shown by some browsers')->end()
+            ->arrayNode('phone')
+              ->addDefaultsIfNotSet()
+              ->children()
+                ->integerNode('lifetime')->min(60)->max(PasskeyChallenges::LIFETIME)->defaultValue(120)->info('Seconds to answer with the phone')->end()
+                ->booleanNode('unlock_network')->defaultTrue()->info('The user can accept a phone that is not on the network of the computer, false to always refuse it')->end()
+              ->end()
+            ->end()
           ->end()
         ->end()
       ->end();

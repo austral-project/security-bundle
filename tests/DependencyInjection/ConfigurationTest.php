@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\Tests\DependencyInjection;
 
 use Austral\SecurityBundle\DependencyInjection\Configuration;
+use Austral\SecurityBundle\Passkey\PasskeyChallenges;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -41,7 +42,7 @@ final class ConfigurationTest extends TestCase
         'email_code' => ['lifetime' => 600, 'interval' => 60],
         'attempts' => ['limit' => 5, 'interval' => 900],
       ],
-      'passkey' => ['relying_party_id' => null, 'relying_party_name' => 'Austral'],
+      'passkey' => ['relying_party_id' => null, 'relying_party_name' => 'Austral', 'phone' => ['lifetime' => 120, 'unlock_network' => true]],
     ], $this->process([]));
   }
 
@@ -116,11 +117,39 @@ final class ConfigurationTest extends TestCase
    */
   public function testThePasskeys(): void
   {
-    $config = ['relying_party_id' => 'austral.test', 'relying_party_name' => 'My site'];
+    $config = ['relying_party_id' => 'austral.test', 'relying_party_name' => 'My site', 'phone' => ['lifetime' => 300, 'unlock_network' => false]];
     self::assertSame($config, $this->process(['passkey' => $config])['passkey']);
 
     $this->expectException(InvalidConfigurationException::class);
     $this->process(['passkey' => ['relying_party_name' => '']]);
+  }
+
+  /**
+   * invalidPhones
+   *
+   * @return iterable<string, array{array<string, mixed>}>
+   */
+  public static function invalidPhones(): iterable
+  {
+    yield 'too short to answer' => [['lifetime' => 59]];
+    yield 'longer than the challenge of the passkey' => [['lifetime' => PasskeyChallenges::LIFETIME + 1]];
+    yield 'not a number of seconds' => [['lifetime' => '2 minutes']];
+    yield 'not a boolean' => [['unlock_network' => 'no']];
+    yield 'an unknown option' => [['number' => 3]];
+  }
+
+  /**
+   * testAnInvalidLoginWithAPhoneIsRefused
+   *
+   * @param array<string, mixed> $config
+   *
+   * @return void
+   */
+  #[DataProvider('invalidPhones')]
+  public function testAnInvalidLoginWithAPhoneIsRefused(array $config): void
+  {
+    $this->expectException(InvalidConfigurationException::class);
+    $this->process(['passkey' => ['phone' => $config]]);
   }
 
   /**

@@ -52,8 +52,13 @@ final class PasskeyPassTest extends TestCase
   {
     $main = static fn (mixed $rememberMe): PasskeyKernel => new PasskeyKernel(firewalls: ['main' => ['remember_me' => $rememberMe]]);
     $shared = static fn (array $options): PasskeyKernel => new PasskeyKernel(firewalls: ['other' => ['context' => 'main'] + $options + self::OTHER]);
+    $phone = static fn (array $options, array $firewalls = []): PasskeyKernel => new PasskeyKernel(firewalls: ['main' => ['passkey' => false] + $options] + $firewalls);
 
     yield 'without the entity' => [new PasskeyKernel(entity: false), 'The firewall "main" has "passkey" and the class "App\Entity\Austral\SecurityBundle\Passkey" does not exist'];
+    yield 'the phone without the entity' => [new PasskeyKernel(entity: false, firewalls: ['main' => ['passkey' => false]]), 'The firewall "main" has "passkey_phone" and the class "App\Entity\Austral\SecurityBundle\Passkey" does not exist'];
+    yield 'the phone without the user checker' => [$phone(['user_checker' => 'security.user_checker']), 'The firewall "main" has "passkey_phone": add "user_checker: austral.security.user_checker"'];
+    yield 'the phone and cookies without the version' => [$phone(['remember_me' => ['signature_properties' => ['password', 'isActive']]]), 'The firewall "main" has "passkey_phone": add "trustedTokenVersion" to its "remember_me.signature_properties"'];
+    yield 'the same session as the phone, without the user checker' => [$phone([], ['other' => ['context' => 'main', 'remember_me' => self::VERSION] + self::OTHER]), 'The firewall "other" shares the context of the firewall "main", which has "passkey_phone": add "user_checker: austral.security.user_checker"'];
     yield 'without the user checker' => [new PasskeyKernel(firewalls: ['main' => ['user_checker' => 'security.user_checker']]), 'The firewall "main" has "passkey": add "user_checker: austral.security.user_checker"'];
     yield 'cookies without the version' => [$main(['signature_properties' => ['password', 'isActive']]), 'The firewall "main" has "passkey": add "trustedTokenVersion" to its "remember_me.signature_properties"'];
     yield 'cookies by default' => [$main(null), 'trustedTokenVersion'];

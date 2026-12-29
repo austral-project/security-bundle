@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Austral\SecurityBundle\DependencyInjection\Compiler;
 
 use Austral\SecurityBundle\DependencyInjection\Security\PasskeyFactory;
+use Austral\SecurityBundle\DependencyInjection\Security\PhoneLoginFactory;
 use Austral\SecurityBundle\Security\PasskeyAuthenticator;
 use Austral\SecurityBundle\Security\UserChecker;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -24,9 +25,9 @@ use Symfony\Component\DependencyInjection\Reference;
 /**
  * Austral Passkey Pass.
  *
- * Checks the firewalls with "passkey" in security.yaml: the entity Passkey of the application is needed, and a login with
- * the password must not go around the passkey. These firewalls, and those that share their session (same "context"), need
- * the user checker of this bundle and "remember me" cookies that stop with the version of the user.
+ * Checks the firewalls with "passkey" or "passkey_phone" in security.yaml: the entity Passkey of the application is needed,
+ * and a login with the password must not go around the passkey. These firewalls, and those that share their session (same
+ * "context"), need the user checker of this bundle and "remember me" cookies that stop with the version of the user.
  * On the other firewalls nothing is needed: UserChecker gets the list of those whose cookies stop with the version, and
  * refuses the cookies of the others for a user who must log in with his passkey.
  *
@@ -38,6 +39,14 @@ final class PasskeyPass implements CompilerPassInterface
    * Before RegisterEntryPointPass of SecurityBundle (0), which reads the parent of each authenticator.
    */
   public const int PRIORITY = 16;
+
+  /**
+   * Authenticators that log in with a passkey: key of the firewall => prefix of their service.
+   */
+  private const array AUTHENTICATORS = [
+    'passkey' => PasskeyFactory::AUTHENTICATOR,
+    'passkey_phone' => PhoneLoginFactory::AUTHENTICATOR,
+  ];
 
   /**
    * User::getTrustedTokenVersion() in remember_me.signature_properties.
@@ -70,13 +79,14 @@ final class PasskeyPass implements CompilerPassInterface
     $firewalls = array_values(array_filter(\is_array($firewalls) ? $firewalls : [], \is_string(...)));
     foreach ($firewalls as $firewall)
     {
-      if ($container->hasDefinition(PasskeyFactory::AUTHENTICATOR.$firewall))
+      $key = array_find_key(self::AUTHENTICATORS, static fn (string $authenticator): bool => $container->hasDefinition($authenticator.$firewall));
+      if (null !== $key)
       {
-        $this->checkEntity($container, $firewall);
-        $this->checkFirewall($container, $firewall, $firewall);
+        $this->checkEntity($container, $firewall, $key);
+        $this->checkFirewall($container, $firewall, $firewall, $key);
         foreach ($this->sharedFirewalls($container, $firewall, $firewalls) as $shared)
         {
-          $this->checkFirewall($container, $shared, $firewall);
+          $this->checkFirewall($container, $shared, $firewall, $key);
         }
       }
     }
@@ -92,18 +102,19 @@ final class PasskeyPass implements CompilerPassInterface
    *
    * @param ContainerBuilder $container
    * @param string           $firewall
+   * @param string           $key       Its authenticator: passkey or passkey_phone
    *
    * @return void
    *
    * @throws InvalidArgumentException when the application has not the entity
    */
-  private function checkEntity(ContainerBuilder $container, string $firewall): void
+  private function checkEntity(ContainerBuilder $container, string $firewall, string $key): void
   {
     if (!$container->hasDefinition(PasskeyAuthenticator::class))
     {
       $class = $container->getParameter('austral.entity.passkey.class');
 
-      throw new InvalidArgumentException(\sprintf('The firewall "%s" has "passkey" and the class "%s" does not exist: create this entity (copy src/Skeleton/Entity/Passkey.php of austral/security-bundle) and its table, give its class in "austral_security.entities.passkey", or remove "passkey" from the firewall.', $firewall, \is_string($class) ? $class : ''));
+      throw new InvalidArgumentException(\sprintf('The firewall "%1$s" has "%2$s" and the class "%3$s" does not exist: create this entity (copy src/Skeleton/Entity/Passkey.php of austral/security-bundle) and its table, give its class in "austral_security.entities.passkey", or remove "%2$s" from the firewall.', $firewall, $key, \is_string($class) ? $class : ''));
     }
   }
 
@@ -112,17 +123,18 @@ final class PasskeyPass implements CompilerPassInterface
    *
    * @param ContainerBuilder $container
    * @param string           $firewall
-   * @param string           $passkeyFirewall The same one, or the firewall with "passkey" that shares its session
+   * @param string           $passkeyFirewall The same one, or the firewall with a passkey that shares its session
+   * @param string           $key             Authenticator of the firewall with a passkey: passkey or passkey_phone
    *
    * @return void
    *
    * @throws InvalidArgumentException when a login of the firewall can go around the passkey
    */
-  private function checkFirewall(ContainerBuilder $container, string $firewall, string $passkeyFirewall): void
+  private function checkFirewall(ContainerBuilder $container, string $firewall, string $passkeyFirewall, string $key): void
   {
     $reason = $firewall === $passkeyFirewall
-      ? \sprintf('The firewall "%s" has "passkey"', $firewall)
-      : \sprintf('The firewall "%s" shares the context of the firewall "%s", which has "passkey"', $firewall, $passkeyFirewall);
+      ? \sprintf('The firewall "%s" has "%s"', $firewall, $key)
+      : \sprintf('The firewall "%s" shares the context of the firewall "%s", which has "%s"', $firewall, $passkeyFirewall, $key);
     $authenticators = $this->authenticators($container, $firewall);
     $isLogin = [] !== array_diff($authenticators, [self::REMEMBER_ME.$firewall]);
     if ($isLogin && self::DEFAULT_USER_CHECKER === ($this->arguments($container, self::FIREWALL.$firewall)['index_1'] ?? self::DEFAULT_USER_CHECKER))

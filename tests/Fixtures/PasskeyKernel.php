@@ -19,7 +19,9 @@ use Austral\SecurityBundle\AustralSecurityBundle;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\Exception\InvalidPasskeyException;
 use Austral\SecurityBundle\Passkey\PasskeyManager;
+use Austral\SecurityBundle\Passkey\PhoneLoginManager;
 use Austral\SecurityBundle\Security\PasskeyAuthenticator;
+use Austral\SecurityBundle\Security\PhoneLoginAuthenticator;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Group;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Passkey;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\Role;
@@ -145,6 +147,25 @@ final class PasskeyKernel extends Kernel
   }
 
   /**
+   * phone
+   * The page of a computer that logs in with a phone: starts a login.
+   *
+   * @param Request $request
+   *
+   * @return JsonResponse
+   */
+  public function phone(Request $request): JsonResponse
+  {
+    /** @var CsrfTokenManagerInterface $csrf */
+    $csrf = $this->getContainer()->get('test.csrf');
+    /** @var PhoneLoginManager $phoneLogins */
+    $phoneLogins = $this->getContainer()->get('austral.security.phone_login');
+    $login = $phoneLogins->start($request);
+
+    return new JsonResponse(['id' => $login->id, 'number' => $login->number, 'csrf' => $csrf->getToken(PhoneLoginAuthenticator::CSRF_TOKEN_ID)->getValue()]);
+  }
+
+  /**
    * add
    * GET gives the options, POST saves the passkey of the current user.
    *
@@ -184,15 +205,17 @@ final class PasskeyKernel extends Kernel
 
   /**
    * loginByCode
-   * The application logs the user in itself, with the authenticator of the passkeys.
+   * The application logs the user in itself, with the authenticator of the passkeys or the one of the URL.
+   *
+   * @param Request $request
    *
    * @return JsonResponse
    */
-  public function loginByCode(): JsonResponse
+  public function loginByCode(Request $request): JsonResponse
   {
     $user = $this->security()->getUser();
     \assert($user instanceof User);
-    $this->security()->login($user, 'passkey', 'main');
+    $this->security()->login($user, $request->query->getString('authenticator', 'passkey'), 'main');
 
     return new JsonResponse($this->describe($this->security()->getToken()));
   }
@@ -247,6 +270,7 @@ final class PasskeyKernel extends Kernel
             'user_checker' => 'austral.security.user_checker',
             'form_login' => ['login_path' => 'app_login', 'check_path' => 'app_login', 'default_target_path' => 'app_account'],
             'passkey' => ['login_path' => 'app_login', 'check_path' => 'app_login_passkey', 'default_target_path' => 'app_account'],
+            'passkey_phone' => ['login_path' => 'app_login', 'check_path' => 'app_login_phone_check', 'default_target_path' => 'app_account'],
             'login_link' => ['check_route' => 'app_login_link', 'signature_properties' => ['id', 'password'], 'default_target_path' => 'app_account'],
             'login_throttling' => ['max_attempts' => self::MAX_ATTEMPTS],
             'remember_me' => ['signature_properties' => ['password', 'isActive', 'trustedTokenVersion']],
@@ -282,6 +306,8 @@ final class PasskeyKernel extends Kernel
     $routes->add('app_login', '/login')->controller('kernel::login');
     $routes->add('app_login_passkey', '/login/passkey');
     $routes->add('app_login_options', '/login/options')->controller('kernel::options');
+    $routes->add('app_login_phone', '/login/phone')->controller('kernel::phone');
+    $routes->add('app_login_phone_check', '/login/phone/check');
     $routes->add('app_login_link', '/login/link');
     $routes->add('app_two_factor', '/two-factor')->controller('kernel::login');
     $routes->add('app_two_factor_check', '/two-factor/check');

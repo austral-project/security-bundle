@@ -16,6 +16,7 @@ namespace Austral\SecurityBundle\Tests\Security;
 use Austral\SecurityBundle\Entity\Interfaces\UserInterface;
 use Austral\SecurityBundle\EntityManager\UserEntityManager;
 use Austral\SecurityBundle\Passkey\PasskeyManager;
+use Austral\SecurityBundle\Passkey\PhoneLoginManager;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
 use Austral\SecurityBundle\Tests\Fixtures\LoggerCollector;
 use Austral\SecurityBundle\Tests\Fixtures\PasskeyDevice;
@@ -47,6 +48,12 @@ final class PasskeyLoginTest extends KernelTestCase
   private const string BOB = 'bob@austral.test';
   private const string PASSKEY_REQUIRED = 'Log in with your passkey.';
   private const string INVALID_PASSKEY = 'Invalid passkey.';
+  private const string INVALID_PHONE_LOGIN = 'The login with the passkey of your phone was not accepted.';
+
+  /**
+   * Public address of the devices.
+   */
+  private const string IP = '11.22.33.44';
 
   /**
    * {@inheritDoc}
@@ -341,6 +348,214 @@ final class PasskeyLoginTest extends KernelTestCase
   }
 
   /**
+   * testAComputerLogsInWithAPhone
+   * The same login as with a passkey: no code, even when the two-factor authentication is enabled or required.
+   *
+   * @return void
+   */
+  public function testAComputerLogsInWithAPhone(): void
+  {
+    foreach ([self::JANE, self::BOB] as $email)
+    {
+      $device = $this->addPasskey($email);
+      $computer = $this->browser();
+      self::assertNull($this->loginWithPhone($computer, $device));
+      self::assertSame(['user' => $email, 'token' => 'PostAuthenticationToken', 'passkey' => true], $this->account($computer));
+
+      $this->enableTwoFactor($email);
+      $computer = $this->browser();
+      self::assertNull($this->loginWithPhone($computer, $device));
+      self::assertSame($email, $this->account($computer)['user'] ?? null, 'No code.');
+    }
+    self::assertSame('', $this->warnings());
+  }
+
+  /**
+   * testTheComputerWaitsForThePhone
+   *
+   * @return void
+   */
+  public function testTheComputerWaitsForThePhone(): void
+  {
+    $device = $this->addPasskey(self::BOB);
+    $computer = $this->browser();
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $this->startPhoneLogin($this->browser())['csrf']]);
+    self::assertSame(self::INVALID_PHONE_LOGIN, $this->loginError($computer), 'No login in the session.');
+
+    $login = $this->startPhoneLogin($computer);
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertSame(self::INVALID_PHONE_LOGIN, $this->loginError($computer));
+    self::assertNull($this->account($computer));
+    self::assertStringContainsString('warning: Login of the computer with the phone refused: ', $this->warnings(), 'The reason is in the log only.');
+    self::assertStringNotContainsString($login['id'], $this->warnings());
+
+    $this->approvePhoneLogin($login, $device);
+    foreach (['GET', 'PUT'] as $method)
+    {
+      $computer->request($method, '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+      self::assertSame(404, $computer->getResponse()->getStatusCode(), $method);
+    }
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertNull($this->loginError($computer));
+    self::assertSame(self::BOB, $this->account($computer)['user'] ?? null);
+  }
+
+  /**
+   * testTheLoginOfAPhoneNeedsItsCsrfToken
+   *
+   * @return void
+   */
+  public function testTheLoginOfAPhoneNeedsItsCsrfToken(): void
+  {
+    $device = $this->addPasskey(self::BOB);
+    $computer = $this->browser();
+    $login = $this->startPhoneLogin($computer);
+    $this->approvePhoneLogin($login, $device);
+    foreach (['wrong', '', null, ['x'], $this->options($computer)['csrf']] as $token)
+    {
+      $computer->request('POST', '/login/phone/check', ['_csrf_token' => $token]);
+      self::assertSame('Invalid CSRF token.', $this->loginError($computer));
+      self::assertNull($this->account($computer));
+      $this->clearThrottling();
+    }
+
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertNull($this->loginError($computer), 'A post of another site does not use the login.');
+    self::assertNotNull($this->account($computer));
+  }
+
+  /**
+   * testTheLoginOfAPhoneIsTheOneOfItsSessionAndWorksOnce
+   *
+   * @return void
+   */
+  public function testTheLoginOfAPhoneIsTheOneOfItsSessionAndWorksOnce(): void
+  {
+    $device = $this->addPasskey(self::BOB);
+    $computer = $this->browser();
+    $login = $this->startPhoneLogin($computer);
+    $this->approvePhoneLogin($login, $device);
+
+    $other = $this->browser();
+    $otherLogin = $this->startPhoneLogin($other);
+    $other->request('POST', '/login/phone/check', ['_csrf_token' => $otherLogin['csrf'], 'id' => $login['id']]);
+    self::assertSame(self::INVALID_PHONE_LOGIN, $this->loginError($other), 'Whoever knows the QR code is not logged in.');
+    self::assertNull($this->account($other));
+
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertNull($this->loginError($computer));
+    self::assertNotNull($this->account($computer));
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertSame(self::INVALID_PHONE_LOGIN, $this->loginError($computer), 'The same post again.');
+  }
+
+  /**
+   * testAUserWhoCannotLogInIsRefusedWithAPhone
+   *
+   * @return void
+   */
+  public function testAUserWhoCannotLogInIsRefusedWithAPhone(): void
+  {
+    $device = $this->addPasskey(self::BOB);
+    $computer = $this->browser();
+    $login = $this->startPhoneLogin($computer);
+    $this->approvePhoneLogin($login, $device);
+    $this->findUser(self::BOB)->setIsActive(false);
+    $this->doctrine()->flush();
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertNotNull($this->loginError($computer), 'Disabled after the answer of the phone.');
+    self::assertNull($this->account($computer));
+
+    self::assertNotNull($this->loginWithPhone($computer, $device), 'Disabled before.');
+    self::assertNull($this->account($computer));
+
+    $this->clearThrottling();
+    $login = $this->startPhoneLogin($computer);
+    $this->approvePhoneLogin($login, $device);
+    $id = $this->findUser(self::BOB)->getId();
+    $this->passkeys()->removeAll($this->findUser(self::BOB));
+    $this->doctrine()->getConnection()->executeStatement('DELETE FROM austral_security_user WHERE id = ?', [$id]);
+    $this->doctrine()->clear();
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertSame(self::INVALID_PHONE_LOGIN, $this->loginError($computer), 'Removed.');
+  }
+
+  /**
+   * testTheAttemptsOfAPhoneAreLimited
+   *
+   * @return void
+   */
+  public function testTheAttemptsOfAPhoneAreLimited(): void
+  {
+    $device = $this->addPasskey(self::BOB);
+    $computer = $this->browser();
+    $login = $this->startPhoneLogin($computer);
+    $this->approvePhoneLogin($login, $device);
+    for ($i = 0; $i < PasskeyKernel::MAX_ATTEMPTS; ++$i)
+    {
+      $computer->request('POST', '/login/phone/check', ['_csrf_token' => 'wrong']);
+    }
+    $computer->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']]);
+    self::assertStringContainsString('Too many failed login attempts', (string) $this->loginError($computer));
+    self::assertNull($this->account($computer));
+  }
+
+  /**
+   * testAPhoneRemembersTheUserOfTheComputer
+   *
+   * @return void
+   */
+  public function testAPhoneRemembersTheUserOfTheComputer(): void
+  {
+    $device = $this->addPasskey(self::JANE);
+    $computer = $this->browser();
+    self::assertNull($this->loginWithPhone($computer, $device));
+    self::assertNull($computer->getCookieJar()->get('REMEMBERME'), 'Not asked.');
+
+    $computer = $this->browser();
+    self::assertNull($this->loginWithPhone($computer, $device, true));
+    $cookie = $computer->getCookieJar()->get('REMEMBERME');
+    self::assertNotNull($cookie);
+    self::assertSame(['user' => self::JANE, 'token' => 'RememberMeToken', 'passkey' => false], $this->account($this->browser($cookie)));
+    $this->passkeys()->removeAll($this->findUser(self::JANE));
+    self::assertNull($this->account($this->browser($cookie)), 'The cookie stops with the passkey.');
+  }
+
+  /**
+   * testTheLoginOfTheCodeIsNotTheOneOfAPhone
+   * Security::login() with the authenticator "passkey_phone": nobody gave a passkey.
+   *
+   * @return void
+   */
+  public function testTheLoginOfTheCodeIsNotTheOneOfAPhone(): void
+  {
+    $device = $this->addPasskey(self::BOB);
+    $this->enableTwoFactor(self::BOB);
+    $computer = $this->browser();
+    self::assertNull($this->loginWithPhone($computer, $device));
+
+    $computer->request('GET', '/account/login?authenticator=passkey_phone');
+    self::assertFalse($this->json($computer)['passkey']);
+    self::assertNull($this->account($computer), 'The code is asked.');
+  }
+
+  /**
+   * testAFirewallWithThePhoneOnly
+   *
+   * @return void
+   */
+  public function testAFirewallWithThePhoneOnly(): void
+  {
+    // The default paths of "passkey_phone"
+    $this->start(['firewalls' => ['main' => ['passkey' => false, 'passkey_phone' => ['default_target_path' => '/account']]]]);
+    $device = $this->addPasskey(self::JANE);
+    $computer = $this->browser();
+    self::assertNull($this->loginWithPhone($computer, $device));
+    self::assertSame(self::JANE, $this->account($computer)['user'] ?? null);
+    self::assertSame(self::PASSKEY_REQUIRED, $this->loginWithPassword($this->browser(), self::JANE), 'The password does not go around it.');
+  }
+
+  /**
    * testAnotherLoginIsRefusedWhenThePasskeyIsRequired
    * An obligation, a passkey and no two-factor method: someone who knows the password would enable his own method.
    *
@@ -550,6 +765,10 @@ final class PasskeyLoginTest extends KernelTestCase
       $this->users()->updateUser($user);
     }
     $this->clearThrottling();
+    // The logins with a phone, limited by network
+    $cache = self::getContainer()->get('cache.app');
+    self::assertInstanceOf(CacheItemPoolInterface::class, $cache);
+    $cache->clear();
   }
 
   /**
@@ -561,7 +780,7 @@ final class PasskeyLoginTest extends KernelTestCase
    */
   private function browser(?Cookie $cookie = null): KernelBrowser
   {
-    $browser = new KernelBrowser(self::$kernel ?? throw new \LogicException('No kernel.'), ['HTTPS' => 'on', 'HTTP_HOST' => 'www.austral-docs.test']);
+    $browser = new KernelBrowser(self::$kernel ?? throw new \LogicException('No kernel.'), ['HTTPS' => 'on', 'HTTP_HOST' => 'www.austral-docs.test', 'REMOTE_ADDR' => self::IP]);
     // The database is in memory
     $browser->disableReboot();
     $browser->followRedirects(false);
@@ -815,6 +1034,60 @@ final class PasskeyLoginTest extends KernelTestCase
     $cache = self::getContainer()->get('test.rate_limiter');
     self::assertInstanceOf(CacheItemPoolInterface::class, $cache);
     $cache->clear();
+  }
+
+  /**
+   * startPhoneLogin
+   *
+   * @param KernelBrowser $browser The computer
+   *
+   * @return array{id: string, number: int, csrf: string}
+   */
+  private function startPhoneLogin(KernelBrowser $browser): array
+  {
+    $browser->request('GET', '/login/phone');
+    $values = $this->json($browser);
+    self::assertIsString($values['id'] ?? null);
+    self::assertIsInt($values['number'] ?? null);
+    self::assertIsString($values['csrf'] ?? null);
+
+    return ['id' => $values['id'], 'number' => $values['number'], 'csrf' => $values['csrf']];
+  }
+
+  /**
+   * approvePhoneLogin
+   * The answer of the phone, on the network of the computer.
+   *
+   * @param array{id: string, number: int, csrf: string} $login
+   * @param PasskeyDevice                                $device
+   *
+   * @return void
+   */
+  private function approvePhoneLogin(array $login, PasskeyDevice $device): void
+  {
+    $request = Request::create(PasskeyDevice::ORIGIN, server: ['REMOTE_ADDR' => self::IP]);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $phoneLogins = self::getContainer()->get('austral.security.phone_login');
+    self::assertInstanceOf(PhoneLoginManager::class, $phoneLogins);
+    $phoneLogins->approve($request, $login['id'], $login['number'], $device->get($this->passkeys()->startLogin($request)));
+  }
+
+  /**
+   * loginWithPhone
+   *
+   * @param KernelBrowser $browser  The computer
+   * @param PasskeyDevice $device
+   * @param bool          $remember
+   *
+   * @return string|null
+   */
+  private function loginWithPhone(KernelBrowser $browser, PasskeyDevice $device, bool $remember = false): ?string
+  {
+    $login = $this->startPhoneLogin($browser);
+    $this->approvePhoneLogin($login, $device);
+    $browser->request('POST', '/login/phone/check', ['_csrf_token' => $login['csrf']] + ($remember ? ['_remember_me' => 'on'] : []));
+
+    return $this->loginError($browser);
   }
 
   /**
