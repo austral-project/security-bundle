@@ -42,16 +42,36 @@ services:
       $httpUtils: '@security.http_utils'
       $logger: '@?logger'
 
+  # Networks, numbers and limit of the QR codes of a phone
+  Austral\SecurityBundle\Passkey\PhoneGuard:
+    arguments:
+      $cache: '@cache.app'
+      $clock: '@clock'
+
   # Login of a computer with the passkey of a phone ($lifetime and $unlockNetwork are set by the extension)
   Austral\SecurityBundle\Passkey\PhoneLoginManager:
     arguments:
       $passkeys: '@Austral\SecurityBundle\Passkey\PasskeyManager'
+      $guard: '@Austral\SecurityBundle\Passkey\PhoneGuard'
       $cache: '@cache.app'
       $clock: '@clock'
       $logger: '@?logger'
 
   austral.security.phone_login:
     alias: Austral\SecurityBundle\Passkey\PhoneLoginManager
+    public: true
+
+  # Passkey added on a phone by a user logged in on a computer ($lifetime and $unlockNetwork are set by the extension)
+  Austral\SecurityBundle\Passkey\PhoneRegistrationManager:
+    arguments:
+      $passkeys: '@Austral\SecurityBundle\Passkey\PasskeyManager'
+      $guard: '@Austral\SecurityBundle\Passkey\PhoneGuard'
+      $cache: '@cache.app'
+      $clock: '@clock'
+      $logger: '@?logger'
+
+  austral.security.phone_registration:
+    alias: Austral\SecurityBundle\Passkey\PhoneRegistrationManager
     public: true
 
   # Parent of the authenticator of each firewall, which has the other arguments (PhoneLoginFactory)

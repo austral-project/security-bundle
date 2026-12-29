@@ -44,7 +44,9 @@ use Austral\SecurityBundle\LoginLink\LoginLinkRequester;
 use Austral\SecurityBundle\Passkey\PasskeyCeremony;
 use Austral\SecurityBundle\Passkey\PasskeyChallenges;
 use Austral\SecurityBundle\Passkey\PasskeyManager;
+use Austral\SecurityBundle\Passkey\PhoneGuard;
 use Austral\SecurityBundle\Passkey\PhoneLoginManager;
+use Austral\SecurityBundle\Passkey\PhoneRegistrationManager;
 use Austral\SecurityBundle\Password\PasswordResetManager;
 use Austral\SecurityBundle\Password\PasswordUpdater;
 use Austral\SecurityBundle\Security\PasskeyAuthenticator;
@@ -394,7 +396,7 @@ final class AustralSecurityExtensionTest extends TestCase
    */
   public function testThePasskeysNeedTheirEntity(): void
   {
-    $services = [PasskeyEntityManager::class, PasskeyCeremony::class, PasskeyChallenges::class, PasskeyManager::class, PasskeyAuthenticator::class, PhoneLoginManager::class, PhoneLoginAuthenticator::class, PasskeyCommand::class];
+    $services = [PasskeyEntityManager::class, PasskeyCeremony::class, PasskeyChallenges::class, PasskeyManager::class, PasskeyAuthenticator::class, PhoneGuard::class, PhoneLoginManager::class, PhoneRegistrationManager::class, PhoneLoginAuthenticator::class, PasskeyCommand::class];
     $container = $this->load([], ['SchebTwoFactorBundle' => SchebTwoFactorBundle::class]);
     foreach ($services as $id)
     {
@@ -402,6 +404,7 @@ final class AustralSecurityExtensionTest extends TestCase
     }
     self::assertFalse($container->hasAlias('austral.security.passkey'));
     self::assertFalse($container->hasAlias('austral.security.phone_login'));
+    self::assertFalse($container->hasAlias('austral.security.phone_registration'));
     self::assertFalse($container->hasAlias('austral.entity_manager.passkey'));
 
     $container = $this->load(self::PASSKEY);
@@ -412,6 +415,7 @@ final class AustralSecurityExtensionTest extends TestCase
     }
     self::assertTrue($container->getAlias('austral.security.passkey')->isPublic());
     self::assertTrue($container->getAlias('austral.security.phone_login')->isPublic());
+    self::assertTrue($container->getAlias('austral.security.phone_registration')->isPublic());
     self::assertTrue($container->getAlias('austral.entity_manager.passkey')->isPublic());
     self::assertSame([['command' => PasskeyCommand::NAME]], $container->getDefinition(PasskeyCommand::class)->getTag('console.command'));
     self::assertFalse($container->hasDefinition(TwoFactorManager::class), 'Without SchebTwoFactorBundle.');
@@ -457,13 +461,23 @@ final class AustralSecurityExtensionTest extends TestCase
   {
     foreach ([[[], 120, true], [['passkey' => ['phone' => ['lifetime' => 90, 'unlock_network' => false]]], 90, false]] as [$config, $lifetime, $isUnlockAllowed])
     {
-      $phoneLogins = $this->compilePasskeys(new SecurityKit(), $this->load(self::PASSKEY + $config))->get('austral.security.phone_login');
+      $kit = new SecurityKit();
+      $user = $kit->user('jane@austral.test');
+      $container = $this->compilePasskeys($kit, $this->load(self::PASSKEY + $config));
+      $phoneLogins = $container->get('austral.security.phone_login');
       self::assertInstanceOf(PhoneLoginManager::class, $phoneLogins);
       self::assertSame($isUnlockAllowed, $phoneLogins->isUnlockAllowed());
       $request = Request::create('https://www.austral.test/');
       $request->setSession(new Session(new MockArraySessionStorage()));
       $login = $phoneLogins->start($request);
       self::assertSame($lifetime, $login->expiresAt->getTimestamp() - $login->createdAt->getTimestamp());
+
+      $registrations = $container->get('austral.security.phone_registration');
+      self::assertInstanceOf(PhoneRegistrationManager::class, $registrations);
+      $registration = $registrations->start($request, $user);
+      self::assertSame($lifetime, $registration->expiresAt->getTimestamp() - $login->createdAt->getTimestamp());
+      $request->server->set('REMOTE_ADDR', '11.22.33.44');
+      self::assertSame($isUnlockAllowed, $registrations->isAccepted($registration, $request), 'The first address was not reliable.');
     }
   }
 

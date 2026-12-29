@@ -105,7 +105,7 @@ class Configuration implements ConfigurationInterface
             ->arrayNode('phone')
               ->addDefaultsIfNotSet()
               ->children()
-                ->integerNode('lifetime')->min(60)->max(PasskeyChallenges::LIFETIME)->defaultValue(120)->info('Seconds to answer with the phone')->end()
+                ->integerNode('lifetime')->min(60)->max(PasskeyChallenges::LIFETIME)->defaultValue(120)->info('Seconds to answer with the phone, or for each step of a passkey added on it')->end()
                 ->booleanNode('unlock_network')->defaultTrue()->info('The user can accept a phone that is not on the network of the computer, false to always refuse it')->end()
               ->end()
             ->end()

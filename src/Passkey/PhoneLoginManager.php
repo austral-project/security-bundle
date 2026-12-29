@@ -19,7 +19,6 @@ use Austral\SecurityBundle\Exception\TooManyPhoneLoginsException;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -33,7 +32,7 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * Someone can show his own QR code to a user, to be logged in as him: the phone must be on the network of the computer. The
  * user can unlock another network himself, unless austral_security.passkey.phone.unlock_network is false. When the address of
- * one of them is not reliable (ip()), the networks are not the same.
+ * one of them is not reliable (PhoneGuard), the networks are not the same.
  *
  * The logins are in the cache of the application (cache.app), shared by its servers.
  *
@@ -41,34 +40,22 @@ use Symfony\Component\HttpFoundation\Request;
  */
 final class PhoneLoginManager
 {
+  /**
+   * Kind of its attempts (PhoneGuard).
+   */
+  private const string KIND = 'login';
+
   private const string SESSION_KEY = '_austral_security_phone_login';
   private const string CACHE_PREFIX = 'austral_security.phone_login.';
-  private const string ATTEMPTS_PREFIX = 'austral_security.phone_login_attempts.';
 
   private const int ID_BYTES = 16;
-  private const int CHOICES = 3;
   private const int USER_AGENT_LENGTH = 512;
-
-  /**
-   * Logins that a network can start in the interval, and its seconds.
-   */
-  private const int ATTEMPTS_LIMIT = 30;
-  private const int ATTEMPTS_INTERVAL = 600;
-
-  /**
-   * Headers that a proxy adds: without a trusted proxy, one of them says that the address is the one of a proxy.
-   */
-  private const array PROXY_HEADERS = ['X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Proto', 'X-Forwarded-Host', 'Via'];
-
-  /**
-   * First bytes of an IPv4 address written in IPv6: ::ffff:0:0/96, and 64:ff9b::/96 (NAT64).
-   */
-  private const array IPV4_PREFIXES = ["\0\0\0\0\0\0\0\0\0\0\xff\xff", "\0\x64\xff\x9b\0\0\0\0\0\0\0\0"];
 
   /**
    * PhoneLoginManager constructor
    *
    * @param PasskeyManager         $passkeys
+   * @param PhoneGuard             $guard
    * @param CacheItemPoolInterface $cache
    * @param ClockInterface         $clock
    * @param int                    $lifetime      Seconds to answer with the phone
@@ -77,6 +64,7 @@ final class PhoneLoginManager
    */
   public function __construct(
     private readonly PasskeyManager $passkeys,
+    private readonly PhoneGuard $guard,
     private readonly CacheItemPoolInterface $cache,
     private readonly ClockInterface $clock,
     private readonly int $lifetime = 120,
@@ -97,23 +85,18 @@ final class PhoneLoginManager
    */
   public function start(Request $request): PhoneLogin
   {
-    if (!$this->reserve($request))
+    if (!$this->guard->reserve($request, self::KIND))
     {
-      throw new TooManyPhoneLoginsException(self::ATTEMPTS_INTERVAL);
+      throw new TooManyPhoneLoginsException(PhoneGuard::ATTEMPTS_INTERVAL);
     }
     $this->forget($request);
-    $choices = [];
-    while (\count($choices) < self::CHOICES)
-    {
-      $choices[random_int(10, 99)] = true;
-    }
-    $choices = array_keys($choices);
+    [$number, $choices] = $this->guard->numbers();
     $now = $this->clock->now();
     $login = new PhoneLogin(
       bin2hex(random_bytes(self::ID_BYTES)),
-      $choices[random_int(0, self::CHOICES - 1)],
+      $number,
       $choices,
-      $this->ip($request),
+      $this->guard->ip($request),
       substr((string) $request->headers->get('User-Agent'), 0, self::USER_AGENT_LENGTH),
       $now,
       $now->modify("+{$this->lifetime} seconds"),
@@ -166,9 +149,7 @@ final class PhoneLoginManager
    */
   public function isSameNetwork(PhoneLogin $login, Request $request): bool
   {
-    $ip = $this->ip($request);
-
-    return null !== $login->ip && null !== $ip && $this->network($login->ip) === $this->network($ip);
+    return $this->guard->isSameNetwork($login->ip, $request);
   }
 
   /**
@@ -260,35 +241,6 @@ final class PhoneLoginManager
   }
 
   /**
-   * reserve
-   * Counts the logins started from a network.
-   *
-   * @param Request $request
-   *
-   * @return bool False over the limit
-   */
-  private function reserve(Request $request): bool
-  {
-    $now = $this->clock->now()->getTimestamp();
-    $ip = $this->ip($request);
-    $item = $this->cache->getItem(self::ATTEMPTS_PREFIX.hash('sha256', null !== $ip ? $this->network($ip) : (string) $request->getClientIp()));
-    /** @var array{count: int, expiresAt: int}|null $attempts */
-    $attempts = $item->isHit() ? $item->get() : null;
-    if (null === $attempts || $attempts['expiresAt'] <= $now)
-    {
-      $attempts = ['count' => 0, 'expiresAt' => $now + self::ATTEMPTS_INTERVAL];
-    }
-    if ($attempts['count'] >= self::ATTEMPTS_LIMIT)
-    {
-      return false;
-    }
-    ++$attempts['count'];
-    $this->cache->save($item->set($attempts)->expiresAfter($attempts['expiresAt'] - $now));
-
-    return true;
-  }
-
-  /**
    * forget
    *
    * @param Request $request Of the computer
@@ -343,61 +295,6 @@ final class PhoneLoginManager
   private function key(#[\SensitiveParameter] string $id): string
   {
     return self::CACHE_PREFIX.hash('sha256', $id);
-  }
-
-  /**
-   * ip
-   * Behind a proxy that is not in framework.trusted_proxies, everyone has the address of the proxy: an address is reliable
-   * when it is public and when no header of a proxy that is not trusted says otherwise.
-   *
-   * @param Request $request
-   *
-   * @return string|null Null when the address is not reliable
-   */
-  private function ip(Request $request): ?string
-  {
-    $ips = $request->getClientIps();
-    $ip = $ips[0] ?? null;
-    if (!\is_string($ip) || false === filter_var($ip, \FILTER_VALIDATE_IP))
-    {
-      return null;
-    }
-    if ($request->isFromTrustedProxy())
-    {
-      // Several addresses: a proxy before the trusted ones is not trusted. The one of the connection: the trusted proxy does
-      // not give the one of its client
-      $isReliable = 1 === \count($ips) && $ip !== $request->server->get('REMOTE_ADDR');
-    }
-    else
-    {
-      $isReliable = !array_any(self::PROXY_HEADERS, static fn (string $header): bool => $request->headers->has($header));
-    }
-    if (!$isReliable)
-    {
-      return null;
-    }
-    // An IPv4 address written in IPv6: all of them share the same /64
-    $packed = (string) inet_pton($ip);
-    if (\in_array(substr($packed, 0, 12), self::IPV4_PREFIXES, true))
-    {
-      $ip = (string) inet_ntop(substr($packed, 12));
-    }
-
-    return IpUtils::isPrivateIp($ip) ? null : $ip;
-  }
-
-  /**
-   * network
-   *
-   * @param string $ip Address of ip()
-   *
-   * @return string The address in IPv4, its /64 in IPv6: a device changes the end of its address
-   */
-  private function network(string $ip): string
-  {
-    $packed = (string) inet_pton($ip);
-
-    return 16 === \strlen($packed) ? substr($packed, 0, 8) : $packed;
   }
 
   /**

@@ -96,6 +96,12 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
   - Configuration `austral_security.passkey.phone`: `lifetime` (120 seconds by default) and `unlock_network` (true by default)
   - Exceptions `InvalidPhoneLoginException` and `TooManyPhoneLoginsException`
   - Text `The login with the passkey of your phone was not accepted.` (en/fr, domain `security`)
+- Passkey added on a phone by a user logged in on a computer, without Bluetooth nor login on the phone: the phone scans a QR code
+  and shows a number, the user chooses it on the computer, the phone makes the passkey and the computer saves it. See the README,
+  "Add a passkey on a phone from a computer"
+  - `PhoneRegistrationManager` (`austral.security.phone_registration`) and `PhoneRegistration`, with the options
+    `austral_security.passkey.phone`; exceptions `InvalidPhoneRegistrationException` and `TooManyPhoneRegistrationsException`
+  - `PhoneGuard`: the networks, the numbers and the limit by network, shared with `PhoneLoginManager`, which receives it
 - Configuration `austral_security`: `entities` (classes of the application), `password_reset.lifetime` and
   `password_reset.request_interval`
 - `PasswordResetManager` (`austral.security.password_reset`): reset link with a selector and a verifier (only

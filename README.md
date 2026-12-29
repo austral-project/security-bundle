@@ -545,7 +545,7 @@ framework:
 austral_security:
     passkey:
         phone:
-            lifetime:       120     # seconds to answer with the phone (60 to 600)
+            lifetime:       120     # seconds to answer with the phone, or for each step of a passkey added on it (60 to 600)
             unlock_network: true    # false: a phone on another network is always refused
 ```
 
@@ -630,6 +630,49 @@ What it does not prevent:
   `unlock_network: false`, or do not add `passkey_phone`.
 - **The limit used up**: a page of another site, opened on the same network, can start logins until the limit. The login with a
   phone is then refused for 10 minutes at most; the other logins still work.
+
+#### Add a passkey on a phone from a computer
+
+For the same browsers: a user logged in on a computer adds the passkey of his phone, without logging in on the phone.
+`austral.security.phone_registration` is the `PhoneRegistrationManager`; admin-bundle has the pages of the back office. It has the
+options `austral_security.passkey.phone`, the rule of the network and the conditions (HTTPS, same host, shared `cache.app`) of
+the login with a phone, but needs no authenticator in the firewall.
+
+```php
+$registrations = $container->get('austral.security.phone_registration');
+
+// Computer: the user of the session, once his current password is checked
+$registration = $registrations->start($request, $user);     // TooManyPhoneRegistrationsException: 30 in 10 minutes by network
+// Show a QR code with the absolute URL of the page of the phone, which has $registration->id
+$registration = $registrations->current($request, $user);   // null: expired. The page asks for its status
+
+// Phone, open to everyone: show $account, and claim() in POST only (a preview of the link must not take the code)
+$registration = $registrations->retrieve($id);              // null: unknown, expired or taken by another phone
+$isAccepted = $registrations->isAccepted($registration, $request);  // false: another network, with unlock_network: false
+$registration = $registrations->claim($request, $id);       // show $registration->number; the session gets a new id
+
+// Computer: "claimed". Show $registration->userAgent, and the numbers of $registration->choices
+$registrations->unlock($request, $user);                    // when $registration->isSameNetwork is false, after a warning
+$registrations->confirm($request, $user, $number);          // a wrong number refuses the registration for good
+$registrations->refuse($request, $user);                    // "It is not my phone"
+
+// Phone: "confirmed"
+$options = $registrations->claimed($request, $id)?->options;    // JSON for navigator.credentials.create()
+$registrations->complete($request, $id, $response);
+
+// Computer: "completed"
+$registrations->register($request, $user, $name);           // InvalidPasskeyException when the passkey is not accepted
+```
+
+The other steps throw an `InvalidPhoneRegistrationException`. Send every action in POST with a CSRF token, and the pages that have
+the id with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+
+- **The phone shows the number, the computer chooses it**: someone who sees the QR code can take it with his own phone, but he
+  does not see the computer, and the user does not find the number of his own phone. The numbers are three: a user who chooses one
+  at random accepts the wrong phone one time in three. The browser and the system of the phone help him to refuse.
+- The passkey is given to the phone after this choice, and saved by the computer: the QR code alone changes nothing.
+- The page of the phone shows the account before it continues: someone could send his own QR code to a user, who would then have
+  a passkey of the account of this person on his phone.
 
 #### A user who lost his device
 
@@ -816,6 +859,7 @@ austral_admin:
 | `austral.security.two_factor` | `TwoFactorManager`, only with `SchebTwoFactorBundle` |
 | `austral.security.passkey` | `PasskeyManager`, only when the entity `Passkey` exists |
 | `austral.security.phone_login` | `PhoneLoginManager`, only when the entity `Passkey` exists |
+| `austral.security.phone_registration` | `PhoneRegistrationManager`, only when the entity `Passkey` exists |
 
 ## Documentation
 

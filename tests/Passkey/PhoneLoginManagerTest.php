@@ -17,6 +17,7 @@ use Austral\SecurityBundle\Exception\InvalidPasskeyException;
 use Austral\SecurityBundle\Exception\InvalidPhoneLoginException;
 use Austral\SecurityBundle\Exception\TooManyPhoneLoginsException;
 use Austral\SecurityBundle\Passkey\PasskeyManager;
+use Austral\SecurityBundle\Passkey\PhoneGuard;
 use Austral\SecurityBundle\Passkey\PhoneLogin;
 use Austral\SecurityBundle\Passkey\PhoneLoginManager;
 use Austral\SecurityBundle\Tests\Fixtures\Entity\User;
@@ -609,7 +610,7 @@ final class PhoneLoginManagerTest extends TestCase
         return $this->clock->now();
       }
     };
-    $manager = new PhoneLoginManager($this->kit->passkeyManager($clock), $this->cache, $this->clock);
+    $manager = new PhoneLoginManager($this->kit->passkeyManager($clock), new PhoneGuard($this->cache, $this->clock), $this->cache, $this->clock);
 
     $this->assertRefused(fn () => $manager->approve($phone, $login->id, $login->number, $response), 'meanwhile');
     self::assertGreaterThan(0, $clock->calls);
@@ -649,7 +650,7 @@ final class PhoneLoginManagerTest extends TestCase
    */
   private function manager(int $lifetime = 120, bool $unlockNetwork = true): PhoneLoginManager
   {
-    return new PhoneLoginManager($this->passkeys, $this->cache, $this->clock, $lifetime, $unlockNetwork, $this->logger);
+    return new PhoneLoginManager($this->passkeys, new PhoneGuard($this->cache, $this->clock), $this->cache, $this->clock, $lifetime, $unlockNetwork, $this->logger);
   }
 
   /**
