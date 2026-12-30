@@ -64,6 +64,8 @@ fields:
     entitled:                                   Couleur
   avatar:
     entitled:                                   Avatar
+  avatarPicture:
+    entitled:                                   Image
   firstname:
     entitled:                                   Prénom
   lastname:
@@ -99,6 +101,7 @@ fields:
     entitled:                                   Utilisable pour le partage
 
 helpers:
+  avatarColor:                                  Fond des initiales, affichées quand il n’y a pas d’image.
   currentPassword:                              Nécessaire pour changer l’email ou le mot de passe.
   forgetTrustedDevices:                         Le code de double authentification sera redemandé sur tous vos appareils, à leur prochaine connexion.
   keyname:                                      Calculée à partir du nom si elle est vide.

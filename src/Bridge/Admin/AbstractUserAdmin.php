@@ -64,6 +64,7 @@ use Symfony\Component\Validator\Constraints\Regex;
  */
 abstract class AbstractUserAdmin extends Admin
 {
+  use AvatarFieldsTrait;
   use RowActionsTrait;
 
   /**
@@ -205,6 +206,8 @@ abstract class AbstractUserAdmin extends Admin
         ]],
       ], ['label' => 'fields.enabled.entitled', 'visible' => !$self && $canChangeRights]))
       ->add(SelectField::create('language', $languages));
+
+    $this->addAvatarFields($mapper);
 
     $mapper->addFieldset('generalInformation', 'fieldset.generalInformation')
       ->addGroup('name')

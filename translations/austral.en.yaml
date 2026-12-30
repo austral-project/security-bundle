@@ -64,6 +64,8 @@ fields:
     entitled:                                   Color
   avatar:
     entitled:                                   Avatar
+  avatarPicture:
+    entitled:                                   Picture
   firstname:
     entitled:                                   Firstname
   lastname:
@@ -99,6 +101,7 @@ fields:
     entitled:                                   Can be used to share
 
 helpers:
+  avatarColor:                                  Background of the initials, shown without a picture.
   currentPassword:                              Needed to change the email or the password.
   forgetTrustedDevices:                         The two-factor code is asked again on all your devices, at their next login.
   keyname:                                      Generated from the name when empty.

@@ -161,6 +161,37 @@ final class SecurityModulesTest extends AdminWebTestCase
   }
 
   /**
+   * testTheAvatarOfAnAccountIsAddedAndEdited
+   * Users and administrators: the picture and the color, when the account is added and when it is edited.
+   *
+   * @return void
+   */
+  public function testTheAvatarOfAnAccountIsAddedAndEdited(): void
+  {
+    $this->login('root');
+    foreach (['users', 'admin-users'] as $module)
+    {
+      $crawler = $this->client->request('GET', "/austral-admin/security/{$module}/new");
+      self::assertCount(1, $crawler->filter('input[type="file"][name="form[avatar]"]'), $module);
+      $this->client->submit($crawler->filter('form[name="form"]')->form(['form[avatarColor]' => '#1c9152'] + $this->newAccount()));
+      self::assertResponseRedirects();
+      $this->doctrine()->clear();
+      $user = $this->findUser('created');
+      self::assertSame('#1c9152', $user->getAvatarColor(), $module);
+
+      $crawler = $this->client->request('GET', "/austral-admin/security/{$module}/{$user->getId()}/edit");
+      self::assertCount(1, $crawler->filter('input[type="file"][name="form[avatar]"]'), $module);
+      $this->client->submit($crawler->filter('form[name="form"]')->form(['form[avatarColor]' => '#990000']));
+      self::assertResponseRedirects();
+      $this->doctrine()->clear();
+      $user = $this->findUser('created');
+      self::assertSame('#990000', $user->getAvatarColor(), $module);
+      $this->doctrine()->remove($user);
+      $this->doctrine()->flush();
+    }
+  }
+
+  /**
    * testAnAdministratorWithoutTypeIsRefused
    * An empty type sent by hand: a message on the field, never an error of the server.
    *

@@ -16,6 +16,8 @@ namespace Austral\SecurityBundle\Tests\Bridge\Admin;
 use Austral\AdminBundle\Module\ModuleFactory;
 use Austral\AdminBundle\Page\FormPage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\DomCrawler\Field\FileFormField;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -57,7 +59,7 @@ final class AccountModuleTest extends AdminWebTestCase
     $root = $this->findUser('root');
     $crawler = $this->client->request('GET', "/austral-admin/account/{$root->getId()}/edit");
     self::assertResponseIsSuccessful();
-    foreach (['firstname', 'lastname', 'username', 'email', 'language', 'interfaceTheme', 'currentPassword'] as $field)
+    foreach (['firstname', 'lastname', 'username', 'email', 'language', 'interfaceTheme', 'currentPassword', 'avatar', 'avatarColor'] as $field)
     {
       self::assertCount(1, $crawler->filter("[name=\"form[{$field}]\"]"), $field);
     }
@@ -65,6 +67,68 @@ final class AccountModuleTest extends AdminWebTestCase
     self::assertCount(0, $crawler->filter('[name="form[typeUser]"]'), 'The type is not in my account.');
     self::assertCount(0, $crawler->filter('[name^="form[groups]"]'));
     self::assertCount(0, $crawler->filter('[name="form[isActive]"]'));
+  }
+
+  public function testTheColorOfTheAvatarIsSavedWithoutTheCurrentPassword(): void
+  {
+    $this->login('root');
+    $root = $this->findUser('root');
+    $url = "/austral-admin/account/{$root->getId()}/edit";
+    foreach (['#1C9152' => '#1C9152', '' => null] as $value => $expected)
+    {
+      $crawler = $this->client->request('GET', $url);
+      $this->client->submit($crawler->filter('form[name="form"]')->form(['form[avatarColor]' => $value]));
+      self::assertResponseRedirects();
+      $this->doctrine()->clear();
+      self::assertSame($expected, $this->findUser('root')->getAvatarColor());
+    }
+  }
+
+  public function testAnotherValueThanAColorIsRefused(): void
+  {
+    $this->login('root');
+    $root = $this->findUser('root')->setAvatarColor('#1c9152');
+    $this->doctrine()->flush();
+    $crawler = $this->client->request('GET', "/austral-admin/account/{$root->getId()}/edit");
+    $this->client->submit($crawler->filter('form[name="form"]')->form(['form[avatarColor]' => 'red;}']));
+
+    self::assertFalse($this->client->getResponse()->isRedirection(), 'The form is shown again.');
+    $this->doctrine()->clear();
+    self::assertSame('#1c9152', $this->findUser('root')->getAvatarColor());
+  }
+
+  public function testThePictureOfTheAvatarIsSavedThenDeleted(): void
+  {
+    $this->login('root');
+    $root = $this->findUser('root');
+    $url = "/austral-admin/account/{$root->getId()}/edit";
+    $file = tempnam(sys_get_temp_dir(), 'avatar').'.png';
+    $image = imagecreatetruecolor(200, 200);
+    self::assertNotFalse($image);
+    imagepng($image, $file);
+    try
+    {
+      $form = $this->client->request('GET', $url)->filter('form[name="form"]')->form();
+      $field = $form['form[avatar]'];
+      self::assertInstanceOf(FileFormField::class, $field);
+      $field->upload($file);
+      $this->client->submit($form);
+      self::assertResponseRedirects();
+      $this->doctrine()->clear();
+      self::assertStringEndsWith('.png', (string) $this->findUser('root')->getAvatar());
+
+      $crawler = $this->client->request('GET', $url);
+      $this->client->submit($crawler->filter('form[name="form"]')->form(['form[avatarDeleteFile]' => '1']));
+      self::assertResponseRedirects();
+      $this->doctrine()->clear();
+      self::assertNull($this->findUser('root')->getAvatar());
+    }
+    finally
+    {
+      unlink($file);
+      // The files of the kernel of the tests: the bundle has no folder public
+      new Filesystem()->remove(\dirname(__DIR__, 3).'/public');
+    }
   }
 
   public function testTheAccountIsSavedWithoutTheCurrentPasswordWhenThePasswordIsKept(): void

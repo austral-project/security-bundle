@@ -12,6 +12,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Added
 
+- Picture and color of the avatar (`avatar`, `avatarColor`) in the forms "my account", users and administrators (`Bridge\Admin\AvatarFieldsTrait`); a value that is not a hexadecimal color is refused. Texts `fields.avatarPicture`, `helpers.avatarColor`, `errors.avatarColor` (en/fr)
 - Scopes of the groups: a group restricts its users to a part of the content, by kind (column `scopes`, JSON, nullable; `GroupInterface::getScopes()`, `getScope()`, `setScope()`), read with `UserScopes::get($kind)`: the values of the groups of the user that have this kind, `null` when none of them has it or for a root user (nothing restricted, as before). The kinds and their fields come from the other bundles (domain-bundle: `domains`).
 - Languages of a group, with admin-bundle and two languages of the content or more: field "Languages" of the form of a group (`Bridge\Admin\GroupFormListener`, kind `languages`), hidden from a user restricted to some languages; its users only see the content in these languages (`Bridge\Admin\UserContentLanguageScope`, tag `austral.admin.content_language_scope` of admin-bundle). Texts `fieldset.scope`, `fields.scopeLanguages.*` (en/fr)
 - The web debug toolbar and the profiler of Symfony show the username of the user, not his identifier, which is his id (`ProfilerTokenStorage`)
@@ -215,6 +216,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- The cropper of the avatar is square (1/1): the attribute of the entity `User` had no ratio, the cropping was free
 - The cropper `avatar` uses the picto `austral-picto/user` (was `austral-picto-user`, not found by `Austral:Picto`).
 - Security: a user could take as username the email of another account, root included. His identifier in the session was
   then the email of root, and everything that reloads a user by its identifier ("remember me" cookie, login link...) gave

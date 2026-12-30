@@ -131,7 +131,8 @@ use Austral\SecurityBundle\Validator\UniqueLogin;
 $builder->add('email', EmailType::class, ['constraints' => [new UniqueLogin(userId: $user->getId())]]);
 ```
 
-The color of the avatar is a hexadecimal color (`#rgb` or `#rrggbb`): `setAvatarColor()` keeps nothing else.
+The color of the avatar is a hexadecimal color (`#rgb` or `#rrggbb`): `setAvatarColor()` keeps nothing else. With admin-bundle, the picture and
+the color are in the forms "my account", users and administrators; the color is behind the initials, without picture.
 
 #### Groups that inherit from other groups
 
@@ -797,7 +798,7 @@ is loaded only when `AustralAdminBundle` is enabled; the login pages are in admi
 
 - **My account** (module `account`, `AccountAdmin`): the form of the page "my account" of admin-bundle (`/me`), with
   the user of the session: name, login, password (the current password required to change it), language and theme of the
-  interface. Every query of the module is restricted to that user, whatever his roles; the module is not in the
+  interface, picture and color of the avatar. Every query of the module is restricted to that user, whatever his roles; the module is not in the
   navigation and has no create, duplicate, delete nor toggle. Extend `AccountAdmin` and set it as the `class` of
   the module `account` to change the fields.
   The current password is also required to change the email: the reset links, the login links and the two-factor codes

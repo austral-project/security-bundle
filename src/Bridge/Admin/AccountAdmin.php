@@ -44,7 +44,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
  * Module "account": the page "my account" of admin-bundle (/me), the form of the module with the user of the session.
  * Every query of the module is restricted to that user: nobody reaches another account here, whatever his roles.
  * The fields: name, login, password (the current password required only to change it or the email), language and theme
- * of the interface. With a two-factor method: a box to forget the trusted devices.
+ * of the interface, picture and color of the avatar. With a two-factor method: a box to forget the trusted devices.
  * An application changes them as for any module: its own Admin class in the YAML of the module, or a listener of
  * AdminEvents::FORM_CONFIGURE.
  *
@@ -52,6 +52,8 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
  */
 class AccountAdmin extends Admin
 {
+  use AvatarFieldsTrait;
+
   /**
    * @param TokenStorageInterface $tokenStorage
    * @param list<string>          $languages    Languages of the interface
@@ -136,6 +138,8 @@ class AccountAdmin extends Admin
         'choices.interfaceTheme.light' => UserInterface::USER_INTERFACE_LIGHT,
         'choices.interfaceTheme.dark' => UserInterface::USER_INTERFACE_DARK,
       ]));
+
+    $this->addAvatarFields($mapper);
 
     $mapper->addFieldset('account', 'fieldset.account')
       ->addGroup('name')

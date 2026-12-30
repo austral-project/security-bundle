@@ -5,6 +5,7 @@ errors:
     blank:                                      Le mot de passe est obligatoire.
   currentPassword:
     invalid:                                    Le mot de passe actuel n'est pas valide.
+  avatarColor:                                  "La couleur est au format hexadécimal : #1c9152."
   role:
     format:                                     Une permission commence par « ROLE_ » suivi de majuscules, de chiffres et de « _ ».
   login:

@@ -5,6 +5,7 @@ errors:
     blank:                                      The password is required.
   currentPassword:
     invalid:                                    The current password is not valid.
+  avatarColor:                                  "The color is hexadecimal: #1c9152."
   role:
     format:                                     A role starts with "ROLE_" followed by capital letters, digits and "_".
   login:

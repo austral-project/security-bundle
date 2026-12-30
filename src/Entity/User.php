@@ -111,7 +111,7 @@ abstract class User extends Entity implements UserInterface, CropperInterface
   #[ORM\Column(name: 'avatar', type: Types::STRING, length: 255, nullable: true)]
   #[AustralFile\UploadParameters(configName: 'avatar')]
   #[AustralFile\ImageSize]
-  #[AustralFile\Croppers(croppers: [new AustralFile\Cropper(name: 'avatar')])]
+  #[AustralFile\Croppers(croppers: [new AustralFile\Cropper(name: 'avatar', ratio: '1/1')])]
   protected ?string $avatar = null;
 
   /**

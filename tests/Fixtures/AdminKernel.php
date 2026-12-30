@@ -234,5 +234,7 @@ final class AdminKernel extends Kernel
   protected function configureRoutes(RoutingConfigurator $routes): void
   {
     $routes->import('.', 'austral_admin');
+    // The thumbnail and the download of the avatar
+    $routes->import('@AustralEntityFileBundle/config/routes.yaml');
   }
 }
