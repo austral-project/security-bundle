@@ -40,11 +40,11 @@ trait AvatarFieldsTrait
   protected function addAvatarFields(FormMapper $mapper): void
   {
     $mapper->addFieldset('avatar', 'fields.avatar.entitled', Fieldset::POSITION_RIGHT)
-      ->add(UploadField::create('avatar', ['label' => 'fields.avatarPicture.entitled', 'block_size' => UploadField::BLOCK_SIZE_LIGHT]))
       ->add(ColorField::create('avatarColor', [
         'helper' => 'helpers.avatarColor',
-        'colorpicker_options' => ['components' => ['palette' => true, 'hue' => true, 'interaction' => ['clear' => true]]],
+        'colorpicker_options' => ['components' => ['palette' => false, 'hue' => false, 'preview' => false, 'opacity' => false, 'interaction' => ['clear' => false]]],
         'constraints' => [new Regex(pattern: UserInterface::AVATAR_COLOR_PATTERN, message: 'errors.avatarColor')],
-      ]));
+      ]))
+      ->add(UploadField::create('avatar', ['label' => 'fields.avatarPicture.entitled', 'block_size' => UploadField::BLOCK_SIZE_LIGHT]));
   }
 }
