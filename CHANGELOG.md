@@ -216,6 +216,7 @@ mechanisms; the login page and the screens move to admin-bundle, the admin modul
 
 ### Fixed
 
+- "My account": `autocomplete` on the first name, the last name, the username and the email; `current-password` on the current password, no longer `new-password` (WCAG 1.3.5, RGAA 11.13)
 - The cropper of the avatar is square (1/1): the attribute of the entity `User` had no ratio, the cropping was free
 - The cropper `avatar` uses the picto `austral-picto/user` (was `austral-picto-user`, not found by `Austral:Picto`).
 - Security: a user could take as username the email of another account, root included. His identifier in the session was

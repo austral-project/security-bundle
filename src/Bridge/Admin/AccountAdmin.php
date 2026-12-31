@@ -143,12 +143,12 @@ class AccountAdmin extends Admin
 
     $mapper->addFieldset('account', 'fieldset.account')
       ->addGroup('name')
-        ->add(TextField::create('firstname'))
-        ->add(TextField::create('lastname'))
+        ->add(TextField::create('firstname', ['attr' => ['autocomplete' => 'given-name']]))
+        ->add(TextField::create('lastname', ['attr' => ['autocomplete' => 'family-name']]))
       ->end()
       ->addGroup('login')
-        ->add(TextField::create('username', $this->requiredText([new UniqueLogin(userId: $user->getId())])))
-        ->add(TextField::create('email', $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5), new UniqueLogin(userId: $user->getId())])))
+        ->add(TextField::create('username', $this->requiredText([new UniqueLogin(userId: $user->getId())]) + ['attr' => ['autocomplete' => 'username']]))
+        ->add(TextField::create('email', $this->requiredText([new Email(mode: Email::VALIDATION_MODE_HTML5), new UniqueLogin(userId: $user->getId())]) + ['attr' => ['autocomplete' => 'email']]))
       ->end();
 
     $mapper->addFieldset('password', 'fieldset.password')
@@ -162,6 +162,7 @@ class AccountAdmin extends Admin
         'mapped' => false,
         'required' => false,
         'auto_constraints' => false,
+        'attr' => ['autocomplete' => 'current-password'],
         'helper' => 'helpers.currentPassword',
         'constraints' => [new Callback(static fn (mixed $value, ExecutionContextInterface $context) => self::validateCurrentPassword($value, $context, $email))],
       ]))
