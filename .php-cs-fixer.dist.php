@@ -17,9 +17,9 @@ return (new PhpCsFixer\Config())
     // Austral code style: 2-space indentation (same as .editorconfig)
     ->setIndent('  ')
     ->setLineEnding("\n")
-    // Risky rules (strict_types, strict in_array, base64_decode strict...) change runtime
-    // behaviour: they stay off until each bundle has been reviewed and covered by tests.
-    ->setRiskyAllowed(false)
+    // Risky rules change runtime behaviour: only those listed below are allowed (no risky set).
+    // declare_strict_types: every PHP file of src/ and tests/ is in strict mode (Austral rule).
+    ->setRiskyAllowed(true)
     ->setRules([
         '@Symfony' => true,
         '@PHP8x4Migration' => true,
@@ -40,6 +40,7 @@ return (new PhpCsFixer\Config())
         'no_superfluous_phpdoc_tags' => false,
         'phpdoc_summary' => false,
         'ordered_imports' => ['imports_order' => ['class', 'function', 'const']],
+        'declare_strict_types' => true,
         'header_comment' => [
             'header' => <<<TXT
                 This file is part of the Austral {$headerName} package.
